@@ -1,0 +1,110 @@
+"""API routes against the fake provider. No network."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.core.models import AssetClass
+from backend.core.provider import (
+    ProviderAuthError,
+    ProviderRateLimited,
+    ProviderUnavailable,
+)
+from backend.core.registry import Registry
+from backend.main import create_app
+from backend.tests.fake_provider import FakeProvider
+
+
+def client(provider=None, classes=tuple(AssetClass)) -> TestClient:
+    provider = provider or FakeProvider()
+    return TestClient(create_app(Registry({a: provider for a in classes})))
+
+
+def test_health():
+    assert client().get("/api/health").json() == {"status": "ok"}
+
+
+def test_asset_classes_report_enabled_and_disabled():
+    body = client(classes=(AssetClass.CRYPTO,)).get("/api/asset-classes").json()
+    assert {"asset_class": "crypto", "enabled": True, "source": "Fake (demo)"} in body
+    assert {
+        "asset_class": "equity",
+        "enabled": False,
+        "source": None,
+        "reason": "not_configured",
+    } in body
+    assert len(body) == 3
+
+
+@pytest.mark.parametrize(
+    ("asset_class", "q", "symbol"),
+    [("crypto", "btc", "BTC/USD"), ("equity", "apple", "AAPL"), ("fx", "eur", "EUR/USD")],
+)
+def test_instrument_search(asset_class, q, symbol):
+    body = client().get("/api/instruments", params={"asset_class": asset_class, "q": q}).json()
+    assert body[0]["symbol"] == symbol
+    assert body[0]["asset_class"] == asset_class
+
+
+def test_bars_shape_and_paging():
+    c = client()
+    params = {"asset_class": "fx", "symbol": "EUR/USD", "timeframe": "1h", "limit": 10}
+    body = c.get("/api/bars", params=params).json()
+    assert body["instrument"] == {
+        "symbol": "EUR/USD",
+        "asset_class": "fx",
+        "name": "Fake Euro / US Dollar",
+        "price_precision": 5,
+        "volume_kind": "tick",
+        "session": "24x5",
+    }
+    assert body["timeframe"] == "1h" and body["has_more"] is True
+    assert len(body["bars"]) == 10
+    assert set(body["bars"][0]) == {"time", "open", "high", "low", "close", "volume"}
+
+    oldest = body["bars"][0]["time"]
+    older = c.get("/api/bars", params={**params, "end": oldest}).json()["bars"]
+    assert older[-1]["time"] == oldest - 3600
+
+
+def test_disabled_asset_class_is_not_configured():
+    r = client(classes=(AssetClass.CRYPTO,)).get(
+        "/api/bars", params={"asset_class": "equity", "symbol": "AAPL", "timeframe": "1d"}
+    )
+    assert r.status_code == 503
+    assert r.json()["error"]["code"] == "not_configured"
+
+
+def test_unknown_symbol():
+    r = client().get(
+        "/api/bars", params={"asset_class": "crypto", "symbol": "NOPE/USD", "timeframe": "1d"}
+    )
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "unknown_symbol"
+
+
+def test_bad_timeframe_uses_the_error_shape():
+    r = client().get(
+        "/api/bars", params={"asset_class": "crypto", "symbol": "BTC/USD", "timeframe": "2h"}
+    )
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "bad_request"
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "status"),
+    [
+        (ProviderAuthError("login expired"), "auth_required", 401),
+        (ProviderRateLimited("slow down"), "rate_limited", 429),
+        (ProviderUnavailable("down"), "upstream_error", 502),
+    ],
+)
+def test_provider_errors_map_to_codes(error, code, status):
+    class Failing(FakeProvider):
+        async def get_bars(self, *args):
+            raise error
+
+    r = client(Failing()).get(
+        "/api/bars", params={"asset_class": "crypto", "symbol": "BTC/USD", "timeframe": "1d"}
+    )
+    assert r.status_code == status
+    assert r.json() == {"error": {"code": code, "message": str(error)}}

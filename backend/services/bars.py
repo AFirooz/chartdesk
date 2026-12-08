@@ -1,0 +1,173 @@
+"""Bars for the chart: symbol lookup, backward paging, cache and timeframe aggregation.
+
+Providers answer "bars between start and end" on their native timeframes. This module
+turns that into "the last `limit` bars before `end`" on any timeframe, across market
+closures, and remembers closed bars so scrolling and reloading are cheap.
+"""
+
+import asyncio
+import time
+from bisect import bisect_left
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from backend.core.models import AssetClass, Bar, Instrument, Timeframe
+from backend.core.provider import DataProvider, UnknownSymbol
+from backend.core.registry import Registry
+
+WEEK_ANCHOR = 345600  # Monday 1970-01-05 00:00 UTC; weekly bars start on Mondays
+GIVE_UP_SECONDS = 7 * 86400  # this much empty history in a row means there is nothing older
+MAX_WINDOWS = 40
+
+
+def bucket_start(t: int, timeframe: Timeframe) -> int:
+    """Open time of the `timeframe` bar that contains `t`."""
+    anchor = WEEK_ANCHOR if timeframe is Timeframe.W1 else 0
+    return t - (t - anchor) % timeframe.seconds
+
+
+def aggregate(bars: list[Bar], timeframe: Timeframe) -> list[Bar]:
+    """Combine ascending fine bars into `timeframe` bars. A partial bucket yields a partial bar."""
+    out: list[Bar] = []
+    for bar in bars:
+        start = bucket_start(bar.time, timeframe)
+        if out and out[-1].time == start:
+            last = out[-1]
+            last.high = max(last.high, bar.high)
+            last.low = min(last.low, bar.low)
+            last.close = bar.close
+            last.volume += bar.volume
+        else:
+            out.append(bar.model_copy(update={"time": start}))
+    return out
+
+
+def base_timeframe(provider: DataProvider, timeframe: Timeframe) -> Timeframe:
+    """The timeframe to request: itself if native, else the coarsest native one that divides it."""
+    if timeframe in provider.native_timeframes:
+        return timeframe
+    finer = [
+        tf
+        for tf in provider.native_timeframes
+        if tf.seconds < timeframe.seconds and timeframe.seconds % tf.seconds == 0
+    ]
+    if not finer:
+        raise ValueError(f"{provider.name} cannot build {timeframe.value} bars.")
+    return max(finer, key=lambda tf: tf.seconds)
+
+
+@dataclass
+class _Run:
+    """Every closed bar with lo <= time < hi for one (asset class, symbol, timeframe)."""
+
+    lo: int
+    hi: int
+    bars: list[Bar]
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    def slice(self, start: int, end: int) -> list[Bar]:
+        a = bisect_left(self.bars, start, key=lambda b: b.time)
+        b = bisect_left(self.bars, end, key=lambda b: b.time)
+        return self.bars[a:b]
+
+
+class BarsService:
+    def __init__(self, registry: Registry, clock: Callable[[], float] = time.time):
+        self._registry = registry
+        self._clock = clock
+        self._runs: dict[tuple[AssetClass, str, Timeframe], _Run] = {}
+        self._instruments: dict[tuple[AssetClass, str], Instrument] = {}
+
+    async def search(
+        self, asset_class: AssetClass, query: str, limit: int = 20
+    ) -> list[Instrument]:
+        found = await self._registry.get(asset_class).search(query, asset_class)
+        for instrument in found:
+            self._instruments[(asset_class, instrument.symbol)] = instrument
+        return found[:limit]
+
+    async def instrument(self, asset_class: AssetClass, symbol: str) -> Instrument:
+        symbol = symbol.strip().upper()
+        if (asset_class, symbol) not in self._instruments:
+            await self.search(asset_class, symbol)
+        try:
+            return self._instruments[(asset_class, symbol)]
+        except KeyError:
+            raise UnknownSymbol(f"Unknown {asset_class.value} symbol: {symbol}") from None
+
+    async def bars(
+        self,
+        asset_class: AssetClass,
+        symbol: str,
+        timeframe: Timeframe,
+        end: int | None = None,
+        limit: int = 1000,
+    ) -> tuple[Instrument, list[Bar], bool]:
+        """Up to `limit` bars with time < end, ascending, and whether older bars may exist."""
+        provider = self._registry.get(asset_class)
+        instrument = await self.instrument(asset_class, symbol)
+        base = base_timeframe(provider, timeframe)
+        now = int(self._clock())
+        cursor = min(end, now + 1) if end is not None else now + 1
+        span = limit * timeframe.seconds
+        out: list[Bar] = []
+        empty = 0
+        has_more = True
+        for _ in range(MAX_WINDOWS):
+            # Aligned to a bucket so every aggregated bar but the newest is complete.
+            start = max(0, bucket_start(cursor - span, timeframe))
+            chunk = await self._range(provider, instrument, base, start, cursor)
+            if base is not timeframe:
+                chunk = aggregate(chunk, timeframe)
+            out = chunk + out
+            if len(out) >= limit:
+                break
+            if chunk:
+                empty = 0
+            else:
+                # Markets close; look further back before deciding history has ended.
+                empty += cursor - start
+                span *= 2
+            if empty >= GIVE_UP_SECONDS or start == 0:
+                has_more = False
+                break
+            cursor = start
+        return instrument, out[-limit:], has_more
+
+    async def _range(
+        self,
+        provider: DataProvider,
+        instrument: Instrument,
+        timeframe: Timeframe,
+        start: int,
+        end: int,
+    ) -> list[Bar]:
+        """Native bars with start <= time < end, through the cache.
+
+        The cache holds one contiguous run per key. A request that touches or overlaps
+        the run extends it; a request far away from it is served straight from the provider.
+        """
+        key = (instrument.asset_class, instrument.symbol, timeframe)
+        closed_before = int(self._clock()) - timeframe.seconds  # newer bars may still change
+        run = self._runs.get(key)
+        if run is None:
+            bars = await provider.get_bars(instrument, timeframe, start, end)
+            hi = min(end, closed_before)
+            if hi > start and key not in self._runs:
+                self._runs[key] = _Run(start, hi, [b for b in bars if b.time < hi])
+            return bars
+        if end < run.lo or start > run.hi:
+            return await provider.get_bars(instrument, timeframe, start, end)
+        async with run.lock:
+            if start < run.lo:
+                older = await provider.get_bars(instrument, timeframe, start, run.lo)
+                run.bars[:0] = older
+                run.lo = start
+            fresh: list[Bar] = []
+            if end > run.hi:
+                newer = await provider.get_bars(instrument, timeframe, run.hi, end)
+                hi = max(run.hi, min(end, closed_before))
+                run.bars.extend(b for b in newer if b.time < hi)
+                run.hi = hi
+                fresh = [b for b in newer if b.time >= hi]
+            return run.slice(start, end) + fresh

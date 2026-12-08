@@ -1,0 +1,527 @@
+# Charting App: Agent Build Brief
+
+Dec 7, 2026 · @Ali
+
+## How to use this brief
+
+You are building a personal, open-source charting web app for one owner. Build it milestone by milestone in the order given under Milestones, starting with milestones 0 and 1.
+
+- **This brief is your full context.** The conversation that produced it is not available to you.
+- **Fixed rules:** everything under Architecture (design rules) and Public repo rules. Do not trade these away.
+- **Defaults:** everything else. Improve a default when you can say why in the commit message.
+- **Fact labels:** statements about external APIs are marked **Checked** (confirmed against the linked docs on 2026-12-07) or **Unverified** (from memory; confirm in the docs before coding against it).
+- **When docs and this brief disagree, the docs win.** Record the difference under "Provider notes" in the README.
+- **The owner** is a software engineer who is comfortable with Python and reads code. Write for that reader in commits and the README.
+
+## Background
+
+The owner does chart analysis on stocks, FX and crypto, and no free tool gives them a drag-to-draw volume profile on their own data.
+
+| Tool | Why it does not work |
+| --- | --- |
+| TradingView | The free plan's limits made it unusable. The owner has decided not to use it again. |
+| thinkorswim (Schwab) | Included with the owner's brokerage account, but it cannot draw a volume profile histogram over a hand-picked range. |
+| MetaTrader | Familiar to the owner, but US brokers do not offer US stocks on it. |
+| Sierra Chart, TrendSpider | They have the feature but cost money every month. |
+
+A search on 2026-12-07 found no existing open-source project that combines broker data, Lightweight Charts and a drag-to-draw volume profile. The building blocks exist separately, so most of the work is connecting them.
+
+**What the owner has**
+
+- A Schwab brokerage account (stocks and ETFs) and a FOREX.com account (FX).
+- Free accounts they will create: Alpaca (stocks) and an OANDA demo (FX). Coinbase market data needs no account.
+- A US location. Binance.com blocks US users; do not add any workaround for that.
+
+**What the owner values**
+
+- Simple code with no over-engineering, but clear separation between layers.
+- A dense, classic desktop interface is fine. Visual polish is not a goal.
+- The repo is public, so other people with different accounts should be able to run it.
+
+## Scope
+
+Version 1 is one chart in a desktop browser with three indicators, three drawing tools and a fixed range volume profile (FRVP), fed by five data sources.
+
+| Area | Required in version 1 |
+| --- | --- |
+| Chart | Candlesticks, scroll back through history, live update of the last candle |
+| Price scale | Linear and logarithmic, switchable |
+| Timeframes | 1m, 5m, 15m, 1h, 4h, 1d, 1w |
+| Indicators | LSMA, SMMA, Ichimoku (used rarely; off by default) |
+| Drawings | Trend line, horizontal line, box |
+| Volume profile | FRVP drawn by picking a start and end on the chart. This is the feature the owner cannot do without. |
+| Asset classes | Stocks and ETFs, FX, crypto |
+| Data sources | Coinbase, Alpaca, OANDA, Schwab, FOREX.com |
+
+**Not in version 1.** Do not build these, even partly:
+
+- Order placement or anything that touches account balances or positions
+- A database or disk cache (use an in-memory cache until it is measurably slow)
+- User accounts, Docker, cloud hosting, mobile layout
+- Multi-chart layouts, alerts, a plugin system, a scripting language
+- Aggregated crypto volume across exchanges (planned later; see Milestones)
+
+## Architecture
+
+The product never knows which provider its data comes from; it knows only the asset class.
+
+&#91;embedded content: architecture · frontend, three backend layers, five providers\]
+
+Requests flow from the frontend through the API routes and services to the registry, which hands back whichever provider the config names for that asset class. Every provider implements the same `DataProvider` interface.
+
+**Design rules (fixed)**
+
+1. The frontend, the API routes and the services see only `Instrument`, `Bar` and `AssetClass`. Nothing outside `backend/providers/` and `backend/core/registry.py` may import a provider or branch on a provider name.
+2. Asset class is the only distinction product code may branch on (see Asset classes).
+3. A config file maps each asset class to one provider. Swapping providers is a config change, never a code change.
+4. Indicators are pure functions in the frontend. They take bars and return series.
+5. The volume profile is computed in the backend, because it needs finer bars than the chart shows.
+6. All times are UTC epoch seconds between layers. Convert for display only at the edge of the UI.
+7. No abstraction without a second user. Add a base class, a helper or a setting only when two real callers need it.
+
+**Stack**
+
+| Layer | Choice |
+| --- | --- |
+| Backend | Python 3.12+, FastAPI, httpx, pydantic, websockets |
+| Frontend | TypeScript (strict), Vite, Lightweight Charts v5, no UI framework |
+| Tooling | uv and ruff for Python, npm and vitest for the frontend, pytest for the backend |
+| Running | Local only. `make dev` starts the backend on port 8000 and Vite on 5173 with `/api` proxied to the backend. `make dev BACKEND_PORT=8010` moves the backend when 8000 is taken. `make test` runs both test suites. |
+
+**Repository structure**
+
+```
+backend/
+  core/
+    models.py          # AssetClass, Timeframe, Instrument, Bar
+    provider.py        # DataProvider protocol, provider errors
+    registry.py        # asset class -> provider, from config
+  providers/
+    coinbase.py  alpaca.py  oanda.py  schwab.py  forexcom.py
+  services/
+    bars.py            # paging, cache, timeframe aggregation
+    volume_profile.py  # FRVP math
+  api/
+    routes.py          # REST + WebSocket
+  tests/
+frontend/
+  src/
+    api/client.ts      # the only file that calls /api
+    chart/chart.ts     # chart setup, scale toggle, history loading
+    indicators/        # lsma.ts  smma.ts  ichimoku.ts
+    drawings/          # line.ts  hline.ts  box.ts  frvp.ts  store.ts
+    ui/                # toolbar.ts  search.ts
+config.toml            # committed; no secrets
+.env.example           # committed; names only
+.env                   # never committed
+Makefile  README.md  LICENSE  NOTICE  PLAN.md
+```
+
+**Configuration**
+
+`config.toml` holds the provider mapping. Secrets live in `.env`.
+
+```toml
+[providers]
+crypto = "coinbase"
+equity = "alpaca"     # change to "schwab" once approved
+fx     = "oanda"      # or "forexcom"
+```
+
+An asset class with no working provider (missing keys, not configured) is reported as disabled by the API and greyed out in the UI. The app must start and work with only Coinbase configured.
+
+## Data model and provider interface
+
+Four small types and one protocol are the whole contract between the product and its data sources.
+
+```python
+class AssetClass(str, Enum):
+    EQUITY = "equity"      # stocks and ETFs
+    FX = "fx"
+    CRYPTO = "crypto"
+
+class Timeframe(str, Enum):
+    M1 = "1m"; M5 = "5m"; M15 = "15m"
+    H1 = "1h"; H4 = "4h"; D1 = "1d"; W1 = "1w"
+
+class Instrument(BaseModel):
+    symbol: str            # canonical: "AAPL", "EUR/USD", "BTC/USD"
+    asset_class: AssetClass
+    name: str              # "Apple Inc.", "Euro / US Dollar"
+    price_precision: int   # decimals to display
+    volume_kind: Literal["real", "tick"]
+    session: Literal["exchange", "24x5", "24x7"]
+
+class Bar(BaseModel):
+    time: int              # bar open, UTC epoch seconds
+    open: float; high: float; low: float; close: float
+    volume: float
+
+class DataProvider(Protocol):
+    name: str                                  # shown as the data-source label
+    asset_classes: frozenset[AssetClass]
+    native_timeframes: frozenset[Timeframe]
+
+    async def search(self, query: str, asset_class: AssetClass) -> list[Instrument]: ...
+    async def get_bars(self, instrument: Instrument, timeframe: Timeframe,
+                       start: int, end: int) -> list[Bar]: ...
+    def stream_bars(self, instrument: Instrument,
+                    timeframe: Timeframe) -> AsyncIterator[Bar]: ...
+```
+
+**Rules every provider follows**
+
+- **Symbols:** the provider converts canonical symbols to its own format (`BTC/USD` to `BTC-USD`, `EUR/USD` to `EUR_USD`) and back. Native symbols never leave the provider.
+- **`get_bars`:** returns bars with `start <= time < end`, ascending, no duplicates. The provider handles its own pagination, rate limits and retries. It is only called with a timeframe from `native_timeframes`.
+- **`stream_bars`:** yields the current bar each time it changes. The same `time` as the previous message means an update; a new `time` means a new bar. A provider that only streams trades or quotes builds the bar itself. A provider with no stream may poll.
+- **Errors:** raise one of `ProviderAuthError`, `ProviderRateLimited`, `UnknownSymbol`, `ProviderUnavailable`. The API layer turns these into error responses.
+- **Login state:** each provider owns its own tokens and sessions. Nothing about authentication appears in the protocol.
+
+**What the services add on top**
+
+- **Aggregation:** a timeframe the provider lacks is built from a finer native one in `services/bars.py` (for example 4h from 1h, 1w from 1d). Providers never aggregate.
+- **Cache:** an in-memory cache of closed bars, keyed by asset class, symbol and timeframe. The current bar is never cached.
+- **Stock extras, later:** dividends and split events will be one optional method that only equity providers implement. Do not add it in version 1.
+
+## Asset classes
+
+Stocks, FX and crypto differ in trading hours, in what "volume" means and in a few extras; these are the only differences product code may act on.
+
+|  | Stocks and ETFs | FX | Crypto |
+| --- | --- | --- | --- |
+| `session` | `exchange`: sessions with overnight and weekend gaps | `24x5`: closed on weekends | `24x7` |
+| `volume_kind` | `real`: shares traded | `tick`: count of price updates at one broker | `real`: units traded on one exchange |
+| Canonical symbol | `AAPL` | `EUR/USD` | `BTC/USD` |
+| Price adjustment | Split-adjusted bars | None | None |
+| Extras, after version 1 | Dividends, extended-hours toggle | Bid, ask or mid price | Volume summed across exchanges |
+
+**How the product uses these**
+
+- **Volume label:** when `volume_kind` is `tick`, the FRVP and any volume display say "tick volume". Spot FX has no central exchange, so true volume does not exist for it.
+- **Stock bars:** request split-adjusted prices so a split does not show as a price gap. Do not adjust for dividends.
+- **Extended hours:** in version 1, show whatever bars the provider returns. A regular-hours-only toggle is a later feature.
+- **FX price:** use mid prices in version 1.
+- **Precision:** format prices with `price_precision` from the instrument.
+
+## Backend API
+
+The frontend talks to the backend through four REST endpoints and one WebSocket, none of which mention a provider except as a display label.
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/asset-classes` | Each asset class, whether it is enabled, and its data-source label |
+| `GET /api/instruments?asset_class=&q=` | Up to 20 instruments matching the search text |
+| `GET /api/bars?asset_class=&symbol=&timeframe=&end=&limit=` | Up to `limit` bars with `time < end`, ascending. `end` defaults to now, `limit` to 1000. |
+| `GET /api/volume-profile?asset_class=&symbol=&start=&end=&rows=&value_area=` | The profile for a time range (see FRVP) |
+| `WS /api/stream?asset_class=&symbol=&timeframe=` | The current bar each time it changes |
+
+**Shapes**
+
+```json
+// GET /api/asset-classes
+[{"asset_class": "crypto", "enabled": true, "source": "Coinbase"},
+ {"asset_class": "equity", "enabled": false, "source": null, "reason": "not_configured"}]
+
+// GET /api/bars
+{"instrument": {"symbol": "BTC/USD", "asset_class": "crypto", "name": "Bitcoin / US Dollar",
+                "price_precision": 2, "volume_kind": "real", "session": "24x7"},
+ "timeframe": "1h",
+ "bars": [{"time": 1796601600, "open": 0, "high": 0, "low": 0, "close": 0, "volume": 0}],
+ "has_more": true}
+
+// WS /api/stream message
+{"type": "bar", "bar": {"time": 1796605200, "open": 0, "high": 0, "low": 0, "close": 0, "volume": 0}}
+
+// Any error
+{"error": {"code": "auth_required", "message": "Schwab login has expired. Run `make schwab-login`."}}
+```
+
+**Behaviour**
+
+- **History paging:** the chart asks for older bars by passing the oldest `time` it holds as `end`. `has_more` is false when the provider has nothing older.
+- **Error codes:** `not_configured`, `auth_required`, `rate_limited`, `unknown_symbol`, `upstream_error`. Each maps from one provider error. A malformed request (bad timeframe, missing parameter) returns `bad_request` in the same shape.
+- **Symbol lookup:** the API receives a symbol, the protocol takes an `Instrument`. The bars service resolves one to the other through `search`, so a provider's `search` must return the exact instrument when the query is a canonical symbol.
+- **History end:** markets close, so an empty window does not mean history has ended. The bars service keeps looking further back and sets `has_more` to false after 7 empty days in a row.
+- **Stream lifetime:** one upstream subscription per symbol and timeframe, shared by all connected clients and closed when the last one leaves.
+- **Stream fallback:** if a stream fails, the WebSocket sends an error message and the frontend falls back to polling `/api/bars` every few seconds.
+- **Binding:** listen on `127.0.0.1` only. This app holds broker credentials and has no login of its own.
+
+## Frontend
+
+The frontend is one page: a toolbar across the top, a drawing toolbar down the left, and the chart filling the rest.
+
+**Chart ([Lightweight Charts v5](https://tradingview.github.io/lightweight-charts/docs))**
+
+- **Checked:** v5 creates series with `chart.addSeries(CandlestickSeries, options)`; the v4 form `addCandlestickSeries` is gone ([migration guide](https://tradingview.github.io/lightweight-charts/docs/migrations/from-v4-to-v5)).
+- **Checked:** the log scale is `PriceScaleMode.Logarithmic` on the price scale options; the toolbar toggles between it and `PriceScaleMode.Normal`.
+- **Checked:** custom drawings attach with `series.attachPrimitive(obj)`, where the object implements `ISeriesPrimitive` ([plugin docs](https://tradingview.github.io/lightweight-charts/docs/plugins/intro)).
+- **Checked:** the library has no built-in indicators or drawing tools. Everything in this section is ours to compute and draw.
+- **Checked** (v5.3.0 typings): load older bars when the visible range nears the left edge, using `chart.timeScale().subscribeVisibleLogicalRangeChange` and `series.barsInLogicalRange(range).barsBefore`.
+- **Time display:** the library treats timestamps as UTC. Show clock times in the browser's local zone through the localization and tick-mark formatters. Dates on the time axis are UTC dates, and daily and weekly bars are labelled with their UTC date. Reason: the library puts day, month and year marks on UTC boundaries and caches their labels, so local dates there read wrong ("Nov" on the mark where December starts) and a daily bar opening at 00:00 UTC would show as the previous day in any US time zone. The intraday crosshair label shows local date and time.
+
+**Toolbar**
+
+- Asset class selector (disabled classes greyed out), symbol search, timeframe buttons
+- Log / linear toggle
+- Indicators menu: add, remove, edit length and colour. More than one instance of the same indicator is allowed.
+- A small data-source label, such as "Data: Coinbase", from `/api/asset-classes`
+
+**Indicators**
+
+Each is a pure function from bars to one or more arrays of `{time, value}`, drawn as line series on the main pane.
+
+| Indicator | Definition | Defaults |
+| --- | --- | --- |
+| LSMA | The end point of a least-squares regression line fitted to the last `length` closes. Same as TradingView's `ta.linreg(src, length, 0)`. | length 25, source close |
+| SMMA | First value is the simple average of the first `length` closes; after that `smma = (prev * (length - 1) + close) / length`. Same as Wilder's smoothing and TradingView's `ta.rma`. | length 7, source close |
+| Ichimoku | Tenkan = midpoint of highest high and lowest low over 9 bars. Kijun = the same over 26. Span A = average of Tenkan and Kijun. Span B = midpoint over 52. Chikou = close. | 9, 26, 52, displacement 26 |
+
+```ts
+// LSMA at bar i, for i >= length - 1. x runs 0..length-1 over the window, oldest first.
+// slope = (n*sum(x*y) - sum(x)*sum(y)) / (n*sum(x*x) - sum(x)^2)
+// intercept = (sum(y) - slope*sum(x)) / n
+// lsma = intercept + slope * (n - 1)
+```
+
+- **Owner's reference setup** (added 2026-12-07 from the owner's notes): on BTC daily, SMMA length 200 with source `low` (green) and LSMA length 200, offset 0, source `close` (purple). So `source` (open, high, low, close) is a per-instance setting next to length and colour, lengths of 200 and more must work, and this setup is the milestone 2 check against the owner's reference chart.
+- **SMMA warm-up:** SMMA is recursive, so its value depends on where the series starts. Compute it over every loaded bar, and recompute when older history arrives. At length 200 the seed still carries about 1% weight after 920 bars, so the newest values on a 1,000-bar load are close to a full-history reference and the oldest visible ones are not.
+- **Ichimoku offsets:** Span A and Span B are drawn `displacement - 1` bars ahead of the bar they are computed on; Chikou is drawn `displacement - 1` bars back. This matches TradingView.
+- **Future bars:** drawing ahead needs timestamps past the last bar. Generate them by stepping the timeframe from the last bar. For stocks and FX this ignores closed hours; that is acceptable in version 1.
+- **Cloud fill:** shade between Span A and Span B, green when A is above B and red otherwise. This needs a custom primitive.
+- **Live:** recompute the tail of each indicator when the current bar updates.
+
+**Drawings**
+
+| Tool | Interaction | Stored as |
+| --- | --- | --- |
+| Trend line | Click two points | Two `(time, price)` anchors |
+| Horizontal line | Click once | One price |
+| Box | Click two corners | Two `(time, price)` anchors |
+| FRVP | Click start, click end | Start time, end time, options (see FRVP) |
+
+- **Anchors are data coordinates,** never pixels, so drawings survive zoom, scroll, timeframe changes and the log toggle.
+- **Editing:** select by click, drag an anchor to adjust, Delete to remove, Escape to cancel a drawing in progress.
+- **Persistence:** browser `localStorage`, keyed by asset class and symbol. Indicator settings, the last symbol, timeframe and scale mode are saved the same way.
+- **Build or reuse:** first evaluate the npm package [`lightweight-charts-drawing`](https://cdn.jsdelivr.net/npm/lightweight-charts-drawing@0.1.1/README.md), which offers trend lines, rectangles and more for this library. Use it for lines and boxes only if it works with the current v5 release and its licence is permissive. Otherwise write the three tools as primitives; the library's own plugin examples include a trend line and a rectangle. The FRVP tool is custom either way.
+
+## Fixed range volume profile (FRVP)
+
+The user picks a start and an end on the chart, and the app draws a horizontal histogram of volume by price for that range, with the point of control and the value area marked.
+
+**Inputs**
+
+| Input | Default | Notes |
+| --- | --- | --- |
+| Start time, end time | From the two clicks | Snapped to bar boundaries |
+| Rows | 24 | Number of price rows |
+| Value area | 70% | Share of total volume |
+
+**Backend: choosing the bars**
+
+- Use the finest timeframe whose bar count for the range is at most 5,000, trying 1m, 5m, 15m, 1h, 1d in that order.
+- If the provider's history at that timeframe does not reach back to the start (the first bar returned is later than the start by more than a few bars), fall back to the next coarser timeframe.
+- Return the timeframe that was used, so the UI can show it.
+
+**Backend: the math (`services/volume_profile.py`, a pure function over bars)**
+
+1. `lo` = lowest low and `hi` = highest high across the bars. Row height = `(hi - lo) / rows`.
+2. For each bar, spread its volume evenly over the price span `[low, high]`: each row receives the share of the bar's volume equal to the share of that span it overlaps. A bar with `high == low` gives all its volume to one row.
+3. Count a bar's volume as "up" when `close >= open`, otherwise "down". None of the sources give per-trade direction cheaply, so this is the accepted approximation.
+4. Point of control (POC) = the row with the most total volume. On a tie, take the row nearest the middle of the range.
+5. Value area: start with the POC row. Repeatedly compare the next row above with the next row below and add the larger (both on a tie), until the included volume reaches the value-area share. VAH = top of the highest included row; VAL = bottom of the lowest.
+
+Matching TradingView's numbers exactly is not required. The result must be deterministic and unit-tested.
+
+**Response**
+
+```json
+{"timeframe_used": "5m", "volume_kind": "real",
+ "price_low": 0, "price_high": 0, "row_height": 0,
+ "rows": [{"price_low": 0, "price_high": 0, "up": 0, "down": 0}],
+ "poc_row": 11, "vah": 0, "val": 0, "total_volume": 0}
+```
+
+**Frontend: drawing it (`drawings/frvp.ts`, a series primitive)**
+
+- A lightly shaded box spans the time range, from `price_low` to `price_high`.
+- Histogram bars start at the left edge of the range and extend right. The longest row takes 30% of the range's width.
+- Each bar is split into up and down colours. Rows outside the value area are drawn dimmer.
+- A POC line runs across the whole range. VAH and VAL are thinner lines.
+- Convert every row's price bounds to pixels through the series' price-to-coordinate method, so the profile stays correct on the log scale.
+- When `volume_kind` is `tick`, show a small "tick volume" tag on the profile.
+
+**Interaction**
+
+- Dragging either edge changes the range and refetches the profile, debounced by about 300 ms.
+- Only the start, end and options are saved. The profile is recomputed on load.
+- Several FRVPs can exist on one chart.
+
+## Data providers
+
+Five providers cover three asset classes; build them in the order below, because the first needs no credentials and the last two wait on approvals.
+
+| Order | Provider | Asset class | Credentials | Status on 2026-12-07 |
+| --- | --- | --- | --- | --- |
+| 1 | Coinbase | Crypto | None | Ready |
+| 2 | Alpaca | Stocks and ETFs | API key ID and secret | Owner creating a free account |
+| 3 | OANDA | FX | Demo account token | Owner creating a demo account |
+| 4 | Schwab | Stocks and ETFs | OAuth app key and secret | Waiting for Schwab to approve the app |
+| 5 | FOREX.com | FX | Username, password, AppKey | Waiting for an AppKey from support |
+
+### Coinbase
+
+- **Checked:** candles come from `GET https://api.exchange.coinbase.com/products/{product_id}/candles` with no authentication, at most 300 candles per request, from 1-minute to 1-day granularity ([docs](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles)).
+- **Checked** (live API, 2026-12-07): granularity is given in seconds (60, 300, 900, 3600, 21600, 86400), and each candle is an array `[time, low, high, open, close, volume]`, newest first. `start` and `end` are both inclusive. Intervals with no trades are omitted.
+- **Checked** (live API, 2026-12-07): send `start` and `end` as ISO 8601 strings. Epoch numbers work only for recent dates; anything before about 2001 returns `400 Invalid start`.
+- **Checked** (live API, 2026-12-07): the product list for search is `GET /products`. It has no full names, so names come from `GET /currencies`.
+- **Checked:** the live feed is `wss://ws-feed.exchange.coinbase.com`, usable without authentication. The `ticker` channel sends a price update on every match; the `matches` channel sends each trade ([overview](https://docs.cdp.coinbase.com/exchange/websocket-feed/overview), [channels](https://docs.cdp.coinbase.com/exchange/websocket-feed/channels)).
+- **Native timeframes:** 1m, 5m, 15m, 1h, 1d. The service builds 4h and 1w.
+- **Paging:** walk long ranges in 300-candle windows and stay under the public rate limit.
+- **Volume caveat:** this is Coinbase's volume only, roughly 5% of global spot trading. State that in the README.
+
+### Alpaca
+
+- **Checked:** historical bars are `GET https://data.alpaca.markets/v2/stocks/{symbol}/bars` with headers `APCA-API-KEY-ID` and `APCA-API-SECRET-KEY` ([reference](https://docs.alpaca.markets/us/reference/stockbars)).
+- **Checked:** `feed=sip` is all US exchanges and `feed=iex` is one exchange. `adjustment` defaults to `raw`; use `adjustment=split`. `limit` is 1 to 10,000 and results page with `next_page_token`.
+- **Checked:** on the free plan, SIP queries must end at least 15 minutes in the past, and the live stream is IEX only at `wss://stream.data.alpaca.markets/v2/iex`, limited to 30 symbols ([FAQ](https://docs.alpaca.markets/us/docs/market-data-faq), [plans](https://docs.alpaca.markets/us/docs/about-market-data-api)).
+- **Use SIP for history.** In Alpaca's own example, one day of AAPL is 51.9 million shares on SIP and 0.9 million on IEX. An IEX-only volume profile is not usable.
+- **Last 15 minutes:** fill the gap between the newest SIP bar and now from IEX bars and the IEX stream. Volume in that window is understated; accept that.
+- **Unverified:** timeframe strings are `1Min`, `5Min`, `15Min`, `1Hour`, `1Day`, `1Week`; symbol search uses the assets endpoint of the trading API.
+
+### OANDA
+
+- **Checked:** the demo environment is `https://api-fxpractice.oanda.com`, with streaming at `https://stream-fxpractice.oanda.com`. Requests carry `Authorization: Bearer <token>` ([guide](https://developer.oanda.com/rest-live-v20/development-guide)).
+- **Checked:** candles are `GET /v3/instruments/{instrument}/candles` with `price` (M, B or A; default M), `granularity` (S5 up to M) and `count` (default 500, maximum 5,000). Do not send `count` when both `from` and `to` are given ([endpoint](https://developer.oanda.com/rest-live-v20/instrument-ep)).
+- **Checked:** candle volume is OANDA's own tick count, so `volume_kind` is `tick`.
+- **Unverified:** each candle has a `complete` flag and a `mid` object with string prices `o`, `h`, `l`, `c`. Live prices need the account ID in the pricing stream path.
+- **Environment:** read `OANDA_ENV` (`practice` or `live`) to pick the host. Default to `practice`.
+
+### Schwab
+
+- **Library:** use [schwab-py](https://schwab-py.readthedocs.io/en/latest/client.html), which handles the OAuth login and token refresh.
+- **Checked:** price history covers stocks and ETFs only. It has no options, futures, FX or crypto.
+- **Checked:** per-minute history currently reaches back about 48 days. Daily history goes back years.
+- **Checked:** the access token lasts 30 minutes and refreshes automatically. The refresh token lasts 7 days and cannot be extended; after that the user must log in through the browser again.
+- **Checked:** the owner's app uses callback URL `https://127.0.0.1:8182` and has both the "Accounts and Trading Production" and "Market Data Production" products. The app works only once its status is "Ready for Use" ([setup](https://schwab-py.readthedocs.io/en/stable/getting-started.html)).
+- **Login flow:** provide `make schwab-login`, which runs schwab-py's browser login and writes the token file to the path in `SCHWAB_TOKEN_PATH`. When the refresh token has expired, raise `ProviderAuthError` so the UI shows "run `make schwab-login`".
+- **Never call a trading or account endpoint.** The app's credentials can trade; this code must only read market data.
+- **Unverified:** schwab-py has one price-history helper per frequency (every minute, five minutes, fifteen minutes, thirty minutes, day, week) and a streaming client with a chart-equity subscription for minute bars. Confirm names, the request limit (reported as 120 per minute) and whether history is split-adjusted.
+- **Native timeframes:** 1m, 5m, 15m, 1d, 1w. The service builds 1h and 4h.
+
+### FOREX.com
+
+- **Checked:** the REST API base is `https://ciapi.cityindex.com/TradingAPI`. `POST /session` with `UserName`, `Password` and `AppKey` returns a session ID; later requests send `Session` and `UserName` headers ([spec](https://apis.io/apis/forex-com/forex-com-session-api/)).
+- **Checked:** the pricing API offers tick history and OHLC bar history per `marketId`, and live prices stream over Lightstreamer ([spec](https://apis.io/apis/forex-com/forex-com-pricing-api/), [API page](https://forex.com/en-us/premium-trader-tools/api-trading)).
+- **Unverified:** the bar-history path and its parameters, the market search endpoint that maps `EUR/USD` to a `marketId`, and the Lightstreamer adapter and item names. Read FOREX.com's documentation portal once the owner has access.
+- **Credentials:** the owner has asked for a demo API login. Prefer it; a live login in `.env` is a real password.
+- **Streaming:** Lightstreamer is the hard part. Use the official Lightstreamer Python client. If it is not working after a reasonable effort, ship this provider with polling and say so in the README.
+- **Volume:** tick volume, the same as OANDA.
+
+## Public repo rules
+
+The repo is public from the first commit, so secrets and market data must never enter it. These rules are fixed.
+
+**Secrets**
+
+- `.gitignore` excludes `.env`, token files and any cache directory before the first commit that adds code.
+- `.env.example` lists every variable name with empty values: `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`, `OANDA_API_TOKEN`, `OANDA_ENV`, `SCHWAB_APP_KEY`, `SCHWAB_APP_SECRET`, `SCHWAB_CALLBACK_URL`, `SCHWAB_TOKEN_PATH`, `FOREXCOM_USERNAME`, `FOREXCOM_PASSWORD`, `FOREXCOM_APP_KEY`.
+- Never log a secret, a token or a full request header. Never paste one into a test, a commit message or an issue.
+- If a secret is ever committed, stop and tell the owner. It must be revoked, not just deleted.
+
+**Market data**
+
+- Commit no real price data: no cached bars, no downloaded CSVs, no recorded API responses. Exchanges and brokers restrict redistribution.
+- Test fixtures use the provider's real response shape with made-up numbers.
+
+**Licences and attribution**
+
+- Lightweight Charts is Apache 2.0 and requires attribution with a link to TradingView. Keep its `attributionLogo` option on, and add a `NOTICE` file with the attribution text from the library's README.
+- Do not use TradingView's Advanced Charts library. It is proprietary and not offered for personal projects.
+- Our own code: MIT, unless the owner chooses otherwise (see Open items).
+- Add only dependencies with permissive licences (MIT, BSD, Apache 2.0).
+- Do not name the app or repo after TradingView, Schwab or any other provider.
+
+**README must include**
+
+- What the app is, with one screenshot
+- A quick start that works with zero keys (Coinbase only)
+- Setup steps per provider, and a "Provider notes" section for known limits
+- A statement that the project is not affiliated with any provider, that each user brings their own keys and follows each provider's terms, and that nothing in it is financial advice
+
+**Things this repo will not contain**
+
+- Order placement, in any form
+- Workarounds for regional blocks, such as Binance.com's block on US users
+
+## Milestones
+
+Eleven milestones, built in order; each ends with passing tests, an updated README and one or more commits.
+
+| # | Milestone | Done when | Needs from owner |
+| --- | --- | --- | --- |
+| 0 | Repo skeleton: structure, `.gitignore`, `.env.example`, `LICENSE`, `NOTICE`, README stub, Makefile, this brief as `PLAN.md` | A fresh clone runs an empty page and a health endpoint with `make dev` | Repo created |
+| 1 | Coinbase to chart: core models, provider protocol, registry, Coinbase provider, bars endpoint, candles, symbol search, timeframe buttons, log toggle, history paging | BTC/USD renders with real data on all seven timeframes and scrolls back at least a year on 1d | Nothing |
+| 2 | Indicators: LSMA, SMMA, Ichimoku with settings | Values match hand-computed fixtures in unit tests; the owner confirms they look right against a reference chart | Nothing |
+| 3 | Drawings: trend line, horizontal line, box | Drawings survive reload, zoom, a timeframe change and the log toggle | Nothing |
+| 4 | FRVP: profile service, endpoint and drawing tool | Picking a range shows histogram, POC, VAH and VAL; the math has unit tests; it draws correctly on the log scale | Nothing |
+| 5 | Live updates: stream endpoint, Coinbase stream | The last candle and indicator tails update without a refresh; a new candle appears at the timeframe boundary | Nothing |
+| 6 | Alpaca: provider, split-adjusted bars, SIP and IEX stitching | AAPL works with no change outside `providers/`, `registry.py` and config | Alpaca keys |
+| 7 | OANDA: provider and stream | EUR/USD works; the FRVP shows the "tick volume" tag | OANDA demo token |
+| 8 | Schwab: provider, `make schwab-login`, expired-login handling | Changing `equity = "schwab"` in config switches stocks to Schwab; an expired login shows a clear prompt | Schwab app "Ready for Use" |
+| 9 | FOREX.com: provider, with stream or polling | Changing `fx = "forexcom"` in config switches FX | AppKey and demo login |
+| 10 | After version 1: crypto volume summed across US-accessible exchanges through CCXT, with a toggle | The FRVP can switch between Coinbase-only and aggregated volume | Owner's go-ahead |
+
+**Milestone 6 tests the architecture.** If adding Alpaca needs a change to the frontend, the API routes or the services, the abstraction is wrong. Fix the interface then, before adding more providers.
+
+**Pause for the owner's review** after milestones 1, 4 and 6. Otherwise continue to the next milestone.
+
+**When credentials are missing,** build the provider against made-up fixtures, mark it "untested against the live API" in the README, and move on.
+
+## Testing
+
+Test the math and the provider contract; do not chase coverage on UI glue.
+
+| What | How |
+| --- | --- |
+| Indicator math | Unit tests (vitest) against small hand-computed series, including the first `length - 1` bars and a flat series |
+| Volume profile math | Unit tests (pytest): one bar, a zero-range bar, a bar spanning all rows, a POC tie, the value-area walk, total volume conserved |
+| Timeframe aggregation | Unit tests: 1h to 4h and 1d to 1w, including a partial last bucket |
+| Provider contract | One shared pytest suite that every provider must pass: ascending bars, no duplicates, `start <= time < end`, correct symbol mapping, pagination across the provider's page size, each error type |
+| API routes | A few tests with a fake in-memory provider registered for each asset class |
+
+- **No network in tests.** Providers are tested against made-up fixtures served by a mock HTTP transport.
+- **The fake provider** lives in the test folder and generates deterministic bars. It also serves as a demo mode: `crypto = "fake"` in config must run the whole app offline.
+- **Manual check per milestone:** run the app, exercise the new feature, and note what you checked in the commit or the summary to the owner.
+
+## Working agreements
+
+Decide small things yourself, ask before anything that changes the shape of the project, and never touch the fixed rules.
+
+| Decide yourself | Ask the owner first |
+| --- | --- |
+| Names, file layout inside a module, colours, spacing | Adding a UI framework, a database or any large dependency |
+| Small libraries that replace real work, with a permissive licence | Changing the `DataProvider` protocol after milestone 6 |
+| Fixing a default in this brief when the docs prove it wrong | Anything listed under "Not in version 1" |
+| How to structure tests | Anything that would store or send the owner's credentials anywhere new |
+
+**How to work**
+
+- Read the provider's current docs before writing its client. Treat every **Unverified** line here as a question to answer first.
+- Build the thinnest version that meets a milestone's "done when", then stop. Do not start the next milestone's work early.
+- Keep commits small and named for what changed. One milestone may be several commits.
+- When something in this brief turns out to be wrong or impossible, say so plainly, propose the smallest fix, and update `PLAN.md` in the same commit.
+- Report at each pause point in a few lines: what works, what you checked by hand, what is unverified, what you need.
+- If a provider's terms forbid something this brief asks for, stop and tell the owner.
+
+## Open items for the owner
+
+Nothing below blocks milestones 0 to 5 except the first item.
+
+- [ ] Create an empty public GitHub repo and give the agent its name and push access
+- [ ] Choose a licence for the project's own code (default: MIT)
+- [ ] Create a free Alpaca account and put the key ID and secret in `.env` (needed for milestone 6)
+- [ ] Create an OANDA demo account and put its API token in `.env` (needed for milestone 7)
+- [ ] Schwab: wait for the Trader API app to show "Ready for Use", then add the app key and secret to `.env` (needed for milestone 8)
+- [ ] FOREX.com: ask support for REST API access on a demo login and an AppKey (needed for milestone 9)
+- [ ] Confirm indicator defaults: LSMA 25, SMMA 7, Ichimoku 9 / 26 / 52 / 26, and preferred colours. The owner's notes use SMMA 200 on `low` (green) and LSMA 200 on `close` (purple); say if those should be the defaults instead.
+- [ ] Confirm that showing extended-hours stock bars is acceptable in version 1

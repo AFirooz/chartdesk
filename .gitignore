@@ -1,0 +1,34 @@
+# Secrets and tokens: never commit these
+.env
+.env.*
+!.env.example
+*token*.json
+*.pem
+
+# Caches and any downloaded market data
+.cache/
+cache/
+data/
+*.csv
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# Browser-test screenshots; they can show real prices
+.playwright-mcp/
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
+
+# The original brief; PLAN.md is the tracked copy
+Charting App Agent Build.md

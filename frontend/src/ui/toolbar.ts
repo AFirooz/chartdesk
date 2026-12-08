@@ -1,0 +1,111 @@
+// The top toolbar: asset class, symbol search, timeframes, log toggle, data-source label.
+
+import {
+  TIMEFRAMES,
+  type AssetClass,
+  type AssetClassInfo,
+  type Instrument,
+  type Timeframe,
+} from '../api/client';
+import { SymbolSearch } from './search';
+
+const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
+  crypto: 'Crypto',
+  equity: 'Stocks',
+  fx: 'FX',
+};
+
+export interface ToolbarHandlers {
+  onAssetClass(assetClass: AssetClass): void;
+  onInstrument(instrument: Instrument): void;
+  onTimeframe(timeframe: Timeframe): void;
+  onLogScale(on: boolean): void;
+}
+
+export class Toolbar {
+  private readonly classSelect = document.createElement('select');
+  private readonly search: SymbolSearch;
+  private readonly name = document.createElement('span');
+  private readonly timeframeButtons = new Map<Timeframe, HTMLButtonElement>();
+  private readonly logButton = document.createElement('button');
+  private readonly source = document.createElement('span');
+  private classes: AssetClassInfo[] = [];
+
+  constructor(root: HTMLElement, handlers: ToolbarHandlers) {
+    this.classSelect.title = 'Asset class';
+    this.classSelect.addEventListener('change', () => {
+      handlers.onAssetClass(this.classSelect.value as AssetClass);
+    });
+
+    this.search = new SymbolSearch(
+      () => this.classSelect.value as AssetClass,
+      handlers.onInstrument,
+    );
+    this.name.className = 'instrument-name';
+
+    const timeframes = document.createElement('div');
+    timeframes.className = 'group';
+    for (const timeframe of TIMEFRAMES) {
+      const button = document.createElement('button');
+      button.textContent = timeframe;
+      button.addEventListener('click', () => handlers.onTimeframe(timeframe));
+      this.timeframeButtons.set(timeframe, button);
+      timeframes.append(button);
+    }
+
+    this.logButton.textContent = 'log';
+    this.logButton.title = 'Logarithmic price scale';
+    this.logButton.addEventListener('click', () => {
+      handlers.onLogScale(!this.logButton.classList.contains('active'));
+    });
+
+    const spacer = document.createElement('div');
+    spacer.className = 'spacer';
+    this.source.className = 'source';
+
+    root.append(
+      this.classSelect,
+      this.search.element,
+      timeframes,
+      this.logButton,
+      this.name,
+      spacer,
+      this.source,
+    );
+  }
+
+  setAssetClasses(classes: AssetClassInfo[]): void {
+    this.classes = classes;
+    this.classSelect.replaceChildren(
+      ...classes.map((info) => {
+        const option = document.createElement('option');
+        option.value = info.asset_class;
+        option.textContent = ASSET_CLASS_LABELS[info.asset_class];
+        option.disabled = !info.enabled; // greyed out
+        if (!info.enabled) option.title = 'No data provider is set up for this asset class.';
+        return option;
+      }),
+    );
+  }
+
+  setAssetClass(assetClass: AssetClass): void {
+    this.classSelect.value = assetClass;
+    const source = this.classes.find((info) => info.asset_class === assetClass)?.source;
+    this.source.textContent = source ? `Data: ${source}` : '';
+  }
+
+  setInstrument(instrument: Instrument): void {
+    this.search.setSymbol(instrument.symbol);
+    this.name.textContent = instrument.name;
+  }
+
+  setTimeframe(timeframe: Timeframe): void {
+    for (const [value, button] of this.timeframeButtons) {
+      button.classList.toggle('active', value === timeframe);
+    }
+  }
+
+  setLogScale(on: boolean): void {
+    this.logButton.classList.toggle('active', on);
+  }
+}

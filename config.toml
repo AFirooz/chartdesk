@@ -1,0 +1,8 @@
+# Maps each asset class to one data provider. No secrets here; those live in .env.
+# An asset class whose provider is missing or not set up is shown as disabled.
+# "fake" is an offline demo provider with made-up prices.
+
+[providers]
+crypto = "coinbase"
+equity = "alpaca"     # change to "schwab" once approved
+fx     = "oanda"      # or "forexcom"
