@@ -28,6 +28,7 @@ from backend.core.provider import (
     ProviderUnavailable,
     UnknownSymbol,
 )
+from backend.providers.common import BarBuilder, parse_time
 
 BASE_URL = "https://api.exchange.coinbase.com"
 PAGE_SIZE = 300
@@ -153,7 +154,7 @@ class CoinbaseProvider:
                             continue  # "last_match" is a trade from before the candle
                         failures = 0
                         bar = builder.trade(
-                            _epoch(message["time"]),
+                            parse_time(message["time"]),
                             float(message["price"]),
                             float(message["size"]),
                         )
@@ -166,7 +167,7 @@ class CoinbaseProvider:
                 raise ProviderUnavailable("Coinbase live feed is unreachable.")
             await asyncio.sleep(self._retry_delay * 2 ** (failures - 1))
 
-    async def _current_bar(self, instrument: Instrument, timeframe: Timeframe) -> "BarBuilder":
+    async def _current_bar(self, instrument: Instrument, timeframe: Timeframe) -> BarBuilder:
         now = int(time.time())
         start = now - now % timeframe.seconds
         bars = await self.get_bars(instrument, timeframe, start, start + timeframe.seconds)
@@ -238,37 +239,6 @@ class CoinbaseProvider:
             else:
                 raise ProviderUnavailable(f"Coinbase rejected the request (HTTP {status}).")
         raise error
-
-
-class BarBuilder:
-    """The current bar, moved by trades. A trade in a later bucket starts a new bar."""
-
-    def __init__(self, step: int, bar: Bar | None = None):
-        self.step = step
-        self.bar = bar
-
-    def trade(self, t: float, price: float, size: float) -> Bar | None:
-        """Apply one trade; returns the changed bar, or None for a trade from an older bar."""
-        start = int(t) - int(t) % self.step
-        bar = self.bar
-        if bar is None or start > bar.time:
-            self.bar = Bar(time=start, open=price, high=price, low=price, close=price, volume=size)
-        elif start == bar.time:
-            self.bar = bar.model_copy(
-                update={
-                    "high": max(bar.high, price),
-                    "low": min(bar.low, price),
-                    "close": price,
-                    "volume": bar.volume + size,
-                }
-            )
-        else:
-            return None
-        return self.bar
-
-
-def _epoch(iso: str) -> float:
-    return datetime.fromisoformat(iso).timestamp()
 
 
 def _decimals(increment: str) -> int:

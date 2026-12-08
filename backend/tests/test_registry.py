@@ -25,3 +25,15 @@ def test_a_provider_is_not_used_for_a_class_it_does_not_serve(tmp_path):
     config = tmp_path / "config.toml"
     config.write_text('[providers]\nequity = "coinbase"\n')
     assert not any(s["enabled"] for s in Registry.from_config(config).status())
+
+
+def test_alpaca_needs_keys(tmp_path, monkeypatch):
+    config = tmp_path / "config.toml"
+    config.write_text('[providers]\nequity = "alpaca"\n')
+    monkeypatch.delenv("ALPACA_API_KEY_ID", raising=False)
+    monkeypatch.delenv("ALPACA_API_SECRET_KEY", raising=False)
+    assert not Registry.from_config(config).status()[0]["enabled"]
+    monkeypatch.setenv("ALPACA_API_KEY_ID", "made-up")
+    monkeypatch.setenv("ALPACA_API_SECRET_KEY", "made-up")
+    status = {s["asset_class"]: s for s in Registry.from_config(config).status()}
+    assert status["equity"] == {"asset_class": "equity", "enabled": True, "source": "Alpaca"}

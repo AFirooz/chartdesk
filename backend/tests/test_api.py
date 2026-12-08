@@ -199,3 +199,24 @@ def test_stream_reports_a_provider_failure():
         "type": "error",
         "error": {"code": "upstream_error", "message": "feed is down"},
     }
+
+
+# --- Alpaca through the whole stack (made-up responses) ----------------------
+
+
+@pytest.mark.parametrize("timeframe", ["1m", "1h", "4h", "1d", "1w"])
+def test_alpaca_stocks_through_the_api(timeframe):
+    from backend.tests import alpaca_mock
+
+    provider, _ = alpaca_mock.build()
+    api = client(provider, classes=(AssetClass.EQUITY,))
+    body = api.get(
+        "/api/bars",
+        params={"asset_class": "equity", "symbol": "aapl", "timeframe": timeframe, "limit": 50},
+    ).json()
+    assert body["instrument"]["symbol"] == "AAPL"
+    assert body["instrument"]["session"] == "exchange"
+    times = [b["time"] for b in body["bars"]]
+    assert len(times) == 50 and times == sorted(set(times))
+    if timeframe in ("1d", "1w"):
+        assert all(t % 86400 == 0 for t in times)  # dates at 00:00 UTC

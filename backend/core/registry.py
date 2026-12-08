@@ -17,6 +17,12 @@ def _coinbase() -> DataProvider:
     return CoinbaseProvider()
 
 
+def _alpaca() -> DataProvider:
+    from backend.providers.alpaca import AlpacaProvider
+
+    return AlpacaProvider.from_env()
+
+
 def _fake() -> DataProvider:
     # The fake lives with the tests but doubles as the offline demo mode.
     from backend.tests.fake_provider import FakeProvider
@@ -26,6 +32,7 @@ def _fake() -> DataProvider:
 
 # A factory raises ProviderNotConfigured when its keys are missing.
 FACTORIES: dict[str, Callable[[], DataProvider]] = {
+    "alpaca": _alpaca,
     "coinbase": _coinbase,
     "fake": _fake,
 }

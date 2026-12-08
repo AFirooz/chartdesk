@@ -6,10 +6,11 @@ drag-to-draw fixed range volume profile.
 
 ![BTC/USD daily chart in demo mode, with made-up prices](docs/screenshot.png)
 
-**Status: milestone 5 of 10.** The chart, symbol search, seven timeframes, the
+**Status: milestone 6 of 10.** The chart, symbol search, seven timeframes, the
 log scale, history scrolling, three indicators, three drawing tools, the fixed
-range volume profile and live updates work on Coinbase data. The other
-providers are not built yet. The full plan is in [PLAN.md](PLAN.md).
+range volume profile and live updates work on Coinbase data. The Alpaca
+provider for stocks is built but untested against the live API. OANDA, Schwab
+and FOREX.com are not built yet. The full plan is in [PLAN.md](PLAN.md).
 
 ## Quick start (no keys needed)
 
@@ -149,7 +150,7 @@ no login of its own, so do not expose it to a network.
 | Provider | Asset class | Needs | State |
 | --- | --- | --- | --- |
 | Coinbase | Crypto | Nothing | Working |
-| Alpaca | Stocks and ETFs | API key ID and secret | Not built yet (milestone 6) |
+| Alpaca | Stocks and ETFs | API key ID and secret (free plan is enough) | Built; untested against the live API |
 | OANDA | FX | Demo account token | Not built yet (milestone 7) |
 | Schwab | Stocks and ETFs | OAuth app key and secret | Not built yet (milestone 8) |
 | FOREX.com | FX | Username, password, AppKey | Not built yet (milestone 9) |
@@ -157,6 +158,20 @@ no login of its own, so do not expose it to a network.
 ### Coinbase
 
 No setup. `crypto = "coinbase"` is the default.
+
+### Alpaca
+
+1. Sign up at <https://alpaca.markets> (the free plan is enough; no funding needed).
+2. In the dashboard, open the paper trading account, find **API Keys** and
+   generate a key. The secret is shown once.
+3. Copy `.env.example` to `.env` in the repo root and fill in:
+   ```
+   ALPACA_API_KEY_ID=<your key ID>
+   ALPACA_API_SECRET_KEY=<your secret>
+   ```
+4. Keep `equity = "alpaca"` in `config.toml` and restart `make dev`.
+
+Paper and live account keys both work.
 
 ## Provider notes
 
@@ -181,6 +196,29 @@ Where a provider's real behaviour differs from PLAN.md, or limits what the app s
   volume can differ slightly from the candle after a reload.
 - A new candle appears with the first trade after the boundary, as in the REST
   data, where intervals with no trades are missing.
+
+### Alpaca
+
+Untested against the live API: built from Alpaca's documentation and tested
+against made-up responses.
+
+- **History is SIP** (every US exchange), split-adjusted, not dividend-adjusted.
+  The free plan only serves SIP data older than 15 minutes, so the newest bar and
+  the last 15 minutes come from IEX, a single exchange with a small share of
+  volume. That stretch shows too little volume until it is 15 minutes old;
+  reload to fill it from SIP.
+- **Live updates are IEX trades**, so the live candle's volume is understated in
+  the same way. The free plan allows one live connection, shared by every chart
+  in the app; a second app streaming with the same keys takes it over.
+- Daily bars are shown on their New York date. Today's daily candle is built
+  from minute bars, so it includes pre-market and after-hours trades until the
+  day is over; Alpaca's own daily bar counts those in volume only.
+- 4h bars are built from 1h bars on fixed UTC hours (00:00, 04:00 ...), not from
+  the session open. Weekly bars start on Monday.
+- Bars include pre-market and after-hours trading. There is no regular-hours
+  toggle yet.
+- The free plan allows 200 requests a minute. Long ranges of 1m bars page at
+  10,000 bars per request.
 
 ### Time display
 

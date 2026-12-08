@@ -7,7 +7,7 @@ import pytest
 
 from backend.core.models import AssetClass, Bar, Instrument, Timeframe
 from backend.core.provider import ProviderUnavailable, UnknownSymbol
-from backend.providers.coinbase import BarBuilder
+from backend.providers.common import BarBuilder
 from backend.tests import coinbase_mock
 
 BTC = Instrument(

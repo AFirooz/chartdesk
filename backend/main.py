@@ -6,10 +6,12 @@ from fastapi import FastAPI
 
 from backend.api.routes import add_error_handlers, router
 from backend.core.registry import Registry
+from backend.core.settings import load_env
 from backend.services.bars import BarsService
 from backend.services.streams import StreamHub
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.toml"
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG_PATH = ROOT / "config.toml"
 
 
 def create_app(registry: Registry) -> FastAPI:
@@ -22,4 +24,5 @@ def create_app(registry: Registry) -> FastAPI:
     return app
 
 
+load_env(ROOT / ".env")  # provider keys; .env is never committed
 app = create_app(Registry.from_config(CONFIG_PATH))

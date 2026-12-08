@@ -14,7 +14,7 @@ from backend.core.provider import (
     ProviderUnavailable,
     UnknownSymbol,
 )
-from backend.tests import coinbase_mock
+from backend.tests import alpaca_mock, coinbase_mock
 
 START = 1_700_000_000 - 1_700_000_000 % 60  # an arbitrary fixed minute in the past
 
@@ -43,6 +43,20 @@ CASES = {
         native_symbol="BTC-USD",
         timeframe=Timeframe.M1,
         page_size=300,
+    ),
+    "alpaca": Case(
+        build=alpaca_mock.build,
+        instrument=Instrument(
+            symbol="AAPL",
+            asset_class=AssetClass.EQUITY,
+            name="Apple Inc. Common Stock",
+            price_precision=2,
+            volume_kind="real",
+            session="exchange",
+        ),
+        native_symbol="AAPL",
+        timeframe=Timeframe.M1,
+        page_size=10_000,
     ),
 }
 
@@ -82,7 +96,8 @@ async def test_native_symbol_stays_inside_the_provider(case: Case):
     assert any(case.native_symbol in str(r.url) for r in requests)
     found = await provider.search(case.instrument.symbol, case.instrument.asset_class)
     assert found[0] == case.instrument
-    assert all(case.native_symbol != i.symbol for i in found)
+    if case.native_symbol != case.instrument.symbol:  # stocks use the same symbol in both
+        assert all(case.native_symbol != i.symbol for i in found)
 
 
 async def test_search_other_asset_class_is_empty(case: Case):
