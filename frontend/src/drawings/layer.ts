@@ -288,7 +288,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 
   private onKeyDown(event: KeyboardEvent): void {
     const target = event.target as Element;
-    if (target.closest('input, select, textarea, dialog')) return;
+    // A dialog handles its own keys. In a text field only Escape is ours, so one
+    // press both leaves the field and cancels the drawing; Delete edits the text.
+    if (target.closest('dialog')) return;
+    if (target.closest('input, select, textarea') && event.key !== 'Escape') return;
     if (event.key === 'Escape') {
       if (this.tool !== 'select') this.setTool('select'); // cancels a drawing in progress
       else this.selected = undefined;

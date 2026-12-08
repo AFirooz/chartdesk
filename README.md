@@ -72,6 +72,9 @@ press-and-drag.
 - Drawings are saved in the browser per asset class and symbol, as times and
   prices, so they stay put through zoom, scroll, timeframe changes and the log
   scale. On a coarser timeframe an anchor sits on the bar that contains its time.
+- The price scale fits the candles, not the drawings, so a drawing can run off
+  the top or bottom of the chart. Drag the price axis to see it; double-click the
+  axis to fit the candles again.
 
 ## Fixed range volume profile
 
