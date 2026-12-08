@@ -81,15 +81,16 @@ press-and-drag.
 Pick the ▤ tool, click the first bar of the range, then the last. The app draws
 a histogram of volume by price for that range:
 
-- rows start at the left edge of the range; the longest takes 30% of its width;
+- rows start at the left edge of the range; the longest takes 30% of its width,
+  and at least 60 px, so a range one bar wide still shows a histogram;
 - each row is split into up volume (green) and down volume (red). A bar counts
   as up when it closed at or above its open; no data source here gives the
   direction of each trade;
 - the amber line is the point of control (the row with the most volume), the two
   thin lines are the value area high and low, and rows outside the value area
   are dimmer;
-- the label shows which bars the profile was built from, and says "tick volume"
-  for FX, where real volume does not exist.
+- the label above the box shows which bars the profile was built from, and says
+  "tick volume" for FX, where real volume does not exist.
 
 Drag either edge to change the range; the profile reloads a moment after you
 stop. Double-click the histogram to change the number of rows (default 24) or

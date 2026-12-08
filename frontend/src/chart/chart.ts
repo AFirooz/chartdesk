@@ -82,6 +82,9 @@ export class Chart {
         timeVisible: true,
         secondsVisible: false,
         rightOffset: 8,
+        // Zoom out far enough to see a long range on a fine timeframe, e.g. a
+        // 140-day volume profile on 1h (3,360 bars). The library's default is 0.5.
+        minBarSpacing: 0.1,
         tickMarkFormatter: (time: Time, type: TickMarkType) =>
           formatTick(time as number, TICK_KINDS[type]),
       },

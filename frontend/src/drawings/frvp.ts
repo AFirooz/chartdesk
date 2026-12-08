@@ -19,6 +19,13 @@ export type Frvp = Extract<Drawing, { kind: 'frvp' }>;
 export const FRVP_DEFAULTS = { rows: 24, valueArea: 0.7 };
 const REFETCH_DELAY_MS = 300; // while an edge is being dragged
 const WIDEST_ROW = 0.3; // the longest row, as a share of the range's width
+const MIN_HISTOGRAM = 60; // px; a narrow range still gets a readable histogram
+const LABEL_HEIGHT = 14; // px, with its background
+
+/** Width of the longest row: 30% of the range, but never under 60 px. */
+export function histogramWidth(rangeWidth: number): number {
+  return Math.max(rangeWidth * WIDEST_ROW, MIN_HISTOGRAM);
+}
 const UP = '38, 166, 154';
 const DOWN = '239, 83, 80';
 const POC = '#f5a623';
@@ -136,7 +143,7 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
       if (!box || at.y < box.top - HIT_DISTANCE || at.y > box.bottom + HIT_DISTANCE) return false;
       const nearEdge = (x: number): boolean => Math.abs(at.x - x) <= HIT_DISTANCE;
       const inHistogram =
-        at.x >= box.left && at.x <= box.left + (box.right - box.left) * WIDEST_ROW;
+        at.x >= box.left && at.x <= box.left + histogramWidth(box.right - box.left);
       return nearEdge(box.left) || nearEdge(box.right) || inHistogram;
     },
     draw: (context, drawing, view) => {
@@ -157,17 +164,27 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
         context.stroke();
       }
 
+      // Above the box, where the range's own candles are not; below it, or inside
+      // at the top, when there is no room. A backdrop keeps it readable over candles.
       const label = (text: string): void => {
+        if (!text) return;
         context.font = '10px sans-serif';
+        context.textBaseline = 'middle';
+        const textWidth = context.measureText(text).width;
+        let y: number;
+        if (box.top >= LABEL_HEIGHT + 2) y = box.top - LABEL_HEIGHT - 2;
+        else if (box.bottom + LABEL_HEIGHT + 2 <= view.height) y = box.bottom + 2;
+        else y = Math.max(box.top, 0) + 2;
+        context.fillStyle = 'rgba(19, 23, 34, 0.85)';
+        context.fillRect(box.left, y, textWidth + 8, LABEL_HEIGHT);
         context.fillStyle = '#9aa0b4';
-        context.textBaseline = 'top';
-        context.fillText(text, box.left + 4, Math.max(box.top, 0) + 3);
+        context.fillText(text, box.left + 4, y + LABEL_HEIGHT / 2);
       };
       if (!profile) return label(entry?.error ?? (drawing.id === 'preview' ? '' : 'Loading…'));
       if (profile.rows.length === 0 || profile.poc_row === null) return label('No data in range');
 
       const largest = Math.max(...profile.rows.map((row) => row.up + row.down));
-      const scale = largest > 0 ? (width * WIDEST_ROW) / largest : 0;
+      const scale = largest > 0 ? histogramWidth(width) / largest : 0;
       const hairline = profile.row_height * 1e-6;
       for (const row of profile.rows) {
         // Through the price scale, so rows stay correct on the log scale.

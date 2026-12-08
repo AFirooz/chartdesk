@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Bar } from '../api/client';
 import { boxTool } from './box';
-import { ProfileCache, createFrvpTool } from './frvp';
+import { ProfileCache, createFrvpTool, histogramWidth } from './frvp';
 import { distanceToSegment, indexToTime, timeToIndex, type View } from './geometry';
 import { hlineTool } from './hline';
 import { lineTool } from './line';
@@ -145,8 +145,9 @@ describe('volume profile tool', () => {
     ]);
     expect(tool.hit(frvp, view, { x: 16, y: 20 })).toBe(true); // left edge
     expect(tool.hit(frvp, view, { x: 64, y: 80 })).toBe(true); // right edge
-    expect(tool.hit(frvp, view, { x: 25, y: 50 })).toBe(true); // histogram area (first 30%)
-    expect(tool.hit(frvp, view, { x: 45, y: 50 })).toBe(false); // open space inside
+    expect(tool.hit(frvp, view, { x: 25, y: 50 })).toBe(true); // histogram area
+    // A 50 px range gets the 60 px minimum histogram, which reaches past its right edge.
+    expect(tool.hit(frvp, view, { x: 74, y: 50 })).toBe(true);
     expect(tool.hit(frvp, view, { x: 80, y: 50 })).toBe(false);
   });
 
@@ -156,6 +157,12 @@ describe('volume profile tool', () => {
     expect(tool.moveHandle(frvp, 0, { time: 9 * HOUR, price: 0 }, HOUR).start).toBe(6 * HOUR);
     expect(tool.moveHandle(frvp, 1, { time: 8 * HOUR, price: 0 }, HOUR).end).toBe(9 * HOUR);
     expect(tool.moveHandle(frvp, 1, { time: 0, price: 0 }, HOUR).end).toBe(3 * HOUR);
+  });
+
+  it('makes the histogram 30% of the range, but at least 60 px', () => {
+    expect(histogramWidth(1000)).toBe(300);
+    expect(histogramWidth(200)).toBe(60);
+    expect(histogramWidth(6)).toBe(60); // a one-bar range
   });
 
   it('is at least one bar wide when both ends land on the same bar', () => {
