@@ -15,7 +15,13 @@ const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
   fx: 'FX',
 };
 
+export interface MenuItem {
+  value: string;
+  label: string;
+}
+
 export interface ToolbarHandlers {
+  onAddIndicator(type: string): void;
   onAssetClass(assetClass: AssetClass): void;
   onInstrument(instrument: Instrument): void;
   onTimeframe(timeframe: Timeframe): void;
@@ -31,7 +37,7 @@ export class Toolbar {
   private readonly source = document.createElement('span');
   private classes: AssetClassInfo[] = [];
 
-  constructor(root: HTMLElement, handlers: ToolbarHandlers) {
+  constructor(root: HTMLElement, handlers: ToolbarHandlers, indicators: MenuItem[]) {
     this.classSelect.title = 'Asset class';
     this.classSelect.addEventListener('change', () => {
       handlers.onAssetClass(this.classSelect.value as AssetClass);
@@ -68,6 +74,7 @@ export class Toolbar {
       this.search.element,
       timeframes,
       this.logButton,
+      menu('Indicators', indicators, handlers.onAddIndicator),
       this.name,
       spacer,
       this.source,
@@ -108,4 +115,31 @@ export class Toolbar {
   setLogScale(on: boolean): void {
     this.logButton.classList.toggle('active', on);
   }
+}
+
+/** A button that opens a list; picking an item closes it. */
+function menu(label: string, items: MenuItem[], onPick: (value: string) => void): HTMLElement {
+  const root = document.createElement('div');
+  root.className = 'menu';
+  const button = document.createElement('button');
+  button.textContent = label;
+  const list = document.createElement('ul');
+  list.hidden = true;
+  for (const item of items) {
+    const entry = document.createElement('li');
+    entry.textContent = item.label;
+    entry.addEventListener('click', () => {
+      list.hidden = true;
+      onPick(item.value);
+    });
+    list.append(entry);
+  }
+  button.addEventListener('click', () => {
+    list.hidden = !list.hidden;
+  });
+  document.addEventListener('mousedown', (event) => {
+    if (!root.contains(event.target as Node)) list.hidden = true;
+  });
+  root.append(button, list);
+  return root;
 }

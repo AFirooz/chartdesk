@@ -3,12 +3,20 @@
 import {
   ApiError,
   TIMEFRAMES,
+  TIMEFRAME_SECONDS,
   fetchAssetClasses,
   type AssetClass,
   type AssetClassInfo,
   type Timeframe,
 } from './api/client';
 import { Chart } from './chart/chart';
+import { DrawingLayer } from './drawings/layer';
+import { IndicatorLayer } from './indicators/layer';
+import { DEFS, defOf } from './indicators/store';
+import { Drawbar } from './ui/drawbar';
+import { openFrvpSettings } from './ui/frvp-dialog';
+import { openIndicatorSettings } from './ui/indicator-dialog';
+import { Legend } from './ui/legend';
 import { Toolbar } from './ui/toolbar';
 
 const STORAGE_KEY = 'chartdesk.view';
@@ -40,8 +48,42 @@ function loadView(): View {
 
 const view = loadView();
 const statusBox = document.getElementById('status')!;
-const chart = new Chart(document.getElementById('chart')!);
+const chartElement = document.getElementById('chart')!;
+const chart = new Chart(chartElement);
+
+const indicators = new IndicatorLayer(chart.api, chart.candles);
+const legend = new Legend(chartElement, indicators, (id) => {
+  const instance = indicators.list().find((item) => item.id === id);
+  if (instance) {
+    openIndicatorSettings(instance, defOf(instance.type)!, (next) => indicators.update(next));
+  }
+});
+const syncNeeds = (): void => {
+  chart.setNeeds({ minBars: 1000 + indicators.warmup(), ...indicators.extent() });
+};
+indicators.onChange = () => {
+  legend.render();
+  syncNeeds();
+};
+syncNeeds();
+const drawings = new DrawingLayer(chartElement, chart.api, chart.candles);
+const drawbar = new Drawbar(document.getElementById('drawbar')!, (tool) => drawings.setTool(tool));
+drawings.onToolChange = (tool) => drawbar.setTool(tool);
+drawings.onEdit = (drawing) => {
+  if (drawing.kind === 'frvp') openFrvpSettings(drawing, (next) => drawings.update(next));
+};
+
+chart.onData = ({ assetClass, bars, timeframe, instrument }) => {
+  const step = TIMEFRAME_SECONDS[timeframe];
+  const precision = instrument.price_precision;
+  indicators.setData(bars, step, precision);
+  drawings.setContext({ assetClass, symbol: instrument.symbol, bars, step, precision });
+};
+chart.api.subscribeCrosshairMove((param) => legend.setValues(indicators.valuesAt(param)));
+legend.render();
+
 const toolbar = new Toolbar(document.getElementById('toolbar')!, {
+  onAddIndicator: (type) => indicators.add(type),
   onAssetClass: (assetClass) => {
     view.assetClass = assetClass;
     void show();
@@ -59,7 +101,7 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
     view.logScale = on;
     applyScale();
   },
-});
+}, DEFS.map((def) => ({ value: def.type, label: def.name })));
 
 function status(message: string | null, isError = false): void {
   statusBox.hidden = message === null;

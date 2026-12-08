@@ -17,6 +17,8 @@ import { formatCrosshair, formatTick, type TickKind } from './time';
 
 const LOAD_MORE_WHEN_BARS_LEFT = 150; // fetch older bars when this few remain off-screen
 const INITIAL_VISIBLE_BARS = 200;
+const DEFAULT_BARS = 1000;
+const MAX_BARS_PER_REQUEST = 5000; // the API's limit
 
 const TICK_KINDS: Record<TickMarkType, TickKind> = {
   [TickMarkType.Year]: 'year',
@@ -36,9 +38,23 @@ function toCandle(bar: Bar): CandlestickData<Time> {
   };
 }
 
+export interface ChartData {
+  assetClass: AssetClass;
+  bars: Bar[];
+  timeframe: Timeframe;
+  instrument: Instrument;
+}
+
 export class Chart {
-  private readonly chart: IChartApi;
-  private readonly series: ISeriesApi<'Candlestick'>;
+  /** The library objects, for layers that draw on the chart (indicators, drawings). */
+  readonly api: IChartApi;
+  readonly candles: ISeriesApi<'Candlestick'>;
+  /** Called whenever the bars change: a new symbol or timeframe, or older history arriving. */
+  onData?: (data: ChartData) => void;
+  private instrument?: Instrument;
+  private minBars = DEFAULT_BARS;
+  private leadBars = 0;
+  private futureBars = 0;
   private bars: Bar[] = [];
   private hasMore = false;
   private loadingOlder = false;
@@ -48,7 +64,7 @@ export class Chart {
   private current?: { assetClass: AssetClass; symbol: string; timeframe: Timeframe };
 
   constructor(container: HTMLElement) {
-    this.chart = createChart(container, {
+    this.api = createChart(container, {
       autoSize: true,
       layout: {
         background: { color: '#131722' },
@@ -58,7 +74,9 @@ export class Chart {
       },
       grid: { vertLines: { color: '#1e222d' }, horzLines: { color: '#1e222d' } },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: '#2a2e39' },
+      // A fixed minimum width, so the chart does not shift sideways when the
+      // price labels get shorter or longer as history loads.
+      rightPriceScale: { borderColor: '#2a2e39', minimumWidth: 80 },
       timeScale: {
         borderColor: '#2a2e39',
         timeVisible: true,
@@ -71,24 +89,27 @@ export class Chart {
         timeFormatter: (time: Time) => formatCrosshair(time as number, this.dateOnly),
       },
     });
-    this.series = this.chart.addSeries(CandlestickSeries, {
+    this.candles = this.api.addSeries(CandlestickSeries, {
       upColor: '#26a69a',
       downColor: '#ef5350',
       wickUpColor: '#26a69a',
       wickDownColor: '#ef5350',
       borderVisible: false,
     });
-    this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+    this.api.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       if (!range) return;
-      const info = this.series.barsInLogicalRange(range);
-      if (info && info.barsBefore < LOAD_MORE_WHEN_BARS_LEFT) void this.loadOlder();
+      const info = this.candles.barsInLogicalRange(range);
+      // Lines that need `leadBars` of history would otherwise stop short on screen.
+      if (info && info.barsBefore < LOAD_MORE_WHEN_BARS_LEFT + this.leadBars) {
+        void this.loadOlder();
+      }
     });
   }
 
   /** Load and display a symbol. Rejects with ApiError; the previous chart stays on failure. */
   async show(assetClass: AssetClass, symbol: string, timeframe: Timeframe): Promise<Instrument> {
     const generation = ++this.generation;
-    const response = await fetchBars(assetClass, symbol, timeframe);
+    const response = await fetchBars(assetClass, symbol, timeframe, undefined, this.minBars);
     if (generation !== this.generation) return response.instrument;
 
     this.current = { assetClass, symbol: response.instrument.symbol, timeframe };
@@ -96,22 +117,55 @@ export class Chart {
     this.hasMore = response.has_more;
     this.dateOnly = timeframe === '1d' || timeframe === '1w';
     const precision = response.instrument.price_precision;
-    this.series.applyOptions({
+    this.candles.applyOptions({
       priceFormat: { type: 'price', precision, minMove: 10 ** -precision },
     });
-    this.series.setData(this.bars.map(toCandle));
+    this.instrument = response.instrument;
+    // A price scale dragged by hand on the last chart would not fit this one.
+    this.api.priceScale('right').applyOptions({ autoScale: true });
+    this.publish();
     const count = this.bars.length;
-    this.chart.timeScale().setVisibleLogicalRange({
+    this.api.timeScale().setVisibleLogicalRange({
       from: count - INITIAL_VISIBLE_BARS,
-      to: count + 8,
+      to: count + this.futureBars + 8,
     });
     return response.instrument;
   }
 
+  /**
+   * What the layers drawn on the chart need from it:
+   * - `minBars`: keep at least this many bars loaded when history allows
+   *   (recursive indicators need bars before the visible range to settle);
+   * - `lead`: bars a line needs before its first value, so history loads that much earlier;
+   * - `future`: bars drawn past the last candle, kept in view on load.
+   */
+  setNeeds(needs: { minBars: number; lead: number; future: number }): void {
+    this.minBars = Math.min(Math.max(needs.minBars, DEFAULT_BARS), MAX_BARS_PER_REQUEST);
+    this.leadBars = needs.lead;
+    this.futureBars = needs.future;
+    this.ensureMinBars();
+  }
+
+  private ensureMinBars(): void {
+    if (this.bars.length > 0 && this.bars.length < this.minBars) void this.loadOlder();
+  }
+
   setLogScale(on: boolean): void {
-    this.chart.priceScale('right').applyOptions({
+    this.api.priceScale('right').applyOptions({
       mode: on ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
     });
+  }
+
+  private publish(): void {
+    this.candles.setData(this.bars.map(toCandle));
+    if (this.current && this.instrument) {
+      this.onData?.({
+        assetClass: this.current.assetClass,
+        bars: this.bars,
+        timeframe: this.current.timeframe,
+        instrument: this.instrument,
+      });
+    }
   }
 
   private async loadOlder(): Promise<void> {
@@ -120,18 +174,21 @@ export class Chart {
     const generation = this.generation;
     const { assetClass, symbol, timeframe } = this.current;
     this.loadingOlder = true;
+    let loaded = false;
     try {
       const response = await fetchBars(assetClass, symbol, timeframe, oldest.time);
       if (generation !== this.generation) return;
       this.hasMore = response.has_more && response.bars.length > 0;
       if (response.bars.length > 0) {
+        loaded = true;
         this.bars = [...response.bars, ...this.bars];
-        this.series.setData(this.bars.map(toCandle)); // the visible range stays put
+        this.publish(); // the visible range stays put
       }
     } catch {
       // Scrolling again retries; the bars already shown stay.
     } finally {
       this.loadingOlder = false;
     }
+    if (loaded) this.ensureMinBars();
   }
 }

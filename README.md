@@ -6,10 +6,10 @@ drag-to-draw fixed range volume profile.
 
 ![BTC/USD daily chart in demo mode, with made-up prices](docs/screenshot.png)
 
-**Status: milestone 1 of 10.** The chart, symbol search, seven timeframes, the
-log scale and history scrolling work on Coinbase data. Indicators, drawings, the
-volume profile, live updates and the other providers are not built yet. The full
-plan is in [PLAN.md](PLAN.md).
+**Status: milestone 4 of 10.** The chart, symbol search, seven timeframes, the
+log scale, history scrolling, three indicators, three drawing tools and the
+fixed range volume profile work on Coinbase data. Live updates and the other
+providers are not built yet. The full plan is in [PLAN.md](PLAN.md).
 
 ## Quick start (no keys needed)
 
@@ -27,6 +27,76 @@ Open <http://127.0.0.1:5173>. BTC/USD loads from Coinbase's public API.
 - `make test` runs the backend and frontend tests. `make lint` runs ruff and the type check.
 - To run with no network at all, set `crypto = "fake"` in `config.toml`. The fake
   provider draws made-up prices and also serves `equity` and `fx`.
+
+## Indicators
+
+The **Indicators** button adds one to the chart; add the same one again for a
+second instance. Each appears in the legend at the top-left of the chart, with
+its values under the crosshair. Hover a legend row for hide, settings and remove;
+double-clicking the name also opens settings. Settings apply as you change them
+and are remembered across symbols and reloads.
+
+| Indicator | Inputs | Defaults |
+| --- | --- | --- |
+| LSMA (least squares moving average) | Length, offset, source | 25, 0, close |
+| SMMA (smoothed moving average, Wilder's / RMA) | Length, source | 7, close |
+| Ichimoku Cloud | Conversion, base, span B, displacement | 9, 26, 52, 26 |
+
+Every line has its own colour, width (1 to 4 px), style (solid, dashed, dotted)
+and show/hide switch. Sources are open, high, low, close, hl2, hlc3 and ohlc4.
+
+- LSMA matches TradingView's `ta.linreg(source, length, offset)` and SMMA matches
+  `ta.rma`. Ichimoku draws the spans `displacement - 1` bars ahead and the
+  lagging line `displacement - 1` bars back, as TradingView does.
+- SMMA is recursive, so it needs history before the visible bars to settle. The
+  chart loads 7 lengths of extra bars for it (1,400 for SMMA 200). On a symbol
+  with less history than that, early values differ from a chart that has more.
+- The Ichimoku cloud is projected past the last bar by stepping the timeframe,
+  which ignores nights and weekends on stocks and FX.
+
+## Drawings
+
+The toolbar on the left has the tools. Each is click, then click; nothing is
+press-and-drag.
+
+| Tool | How | Stored as |
+| --- | --- | --- |
+| Trend line | Click two points | Two (time, price) anchors |
+| Horizontal line | Click once | One price |
+| Box | Click two opposite corners | Two (time, price) anchors |
+| Volume profile | Click the start, click the end | Start, end, rows, value area |
+
+- Click a drawing to select it, drag a handle to adjust it, press Delete to
+  remove it. Escape cancels a drawing in progress. A horizontal line drags from
+  anywhere along it.
+- Drawings are saved in the browser per asset class and symbol, as times and
+  prices, so they stay put through zoom, scroll, timeframe changes and the log
+  scale. On a coarser timeframe an anchor sits on the bar that contains its time.
+
+## Fixed range volume profile
+
+Pick the ▤ tool, click the first bar of the range, then the last. The app draws
+a histogram of volume by price for that range:
+
+- rows start at the left edge of the range; the longest takes 30% of its width;
+- each row is split into up volume (green) and down volume (red). A bar counts
+  as up when it closed at or above its open; no data source here gives the
+  direction of each trade;
+- the amber line is the point of control (the row with the most volume), the two
+  thin lines are the value area high and low, and rows outside the value area
+  are dimmer;
+- the label shows which bars the profile was built from, and says "tick volume"
+  for FX, where real volume does not exist.
+
+Drag either edge to change the range; the profile reloads a moment after you
+stop. Double-click the histogram to change the number of rows (default 24) or
+the value area (default 70%). A chart can hold several profiles.
+
+The backend builds the profile from the finest bars that cover the range in at
+most 5,000 bars, trying 1m, 5m, 15m, 1h and 1d, and spreads each bar's volume
+evenly across its low-to-high span. The numbers will not match another
+platform's exactly: they depend on the bar size, the row count and the data
+source.
 
 ## How it is put together
 

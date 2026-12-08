@@ -18,6 +18,7 @@ from backend.core.registry import Registry
 WEEK_ANCHOR = 345600  # Monday 1970-01-05 00:00 UTC; weekly bars start on Mondays
 GIVE_UP_SECONDS = 7 * 86400  # this much empty history in a row means there is nothing older
 MAX_WINDOWS = 40
+BRIDGE_BARS = 5000  # a request this close below the cached run extends it instead of bypassing it
 
 
 def bucket_start(t: int, timeframe: Timeframe) -> int:
@@ -134,6 +135,24 @@ class BarsService:
             cursor = start
         return instrument, out[-limit:], has_more
 
+    async def range(
+        self, asset_class: AssetClass, symbol: str, timeframe: Timeframe, start: int, end: int
+    ) -> tuple[Instrument, list[Bar]]:
+        """Every bar with start <= time < end. Raises ValueError if the provider cannot
+        build the timeframe."""
+        provider = self._registry.get(asset_class)
+        instrument = await self.instrument(asset_class, symbol)
+        base = base_timeframe(provider, timeframe)
+        found = await self._range(provider, instrument, base, start, end)
+        return instrument, found if base is timeframe else aggregate(found, timeframe)
+
+    async def has_bars_before(
+        self, asset_class: AssetClass, symbol: str, timeframe: Timeframe, time: int
+    ) -> bool:
+        """Whether this timeframe's history goes back further than `time`."""
+        _, older, _ = await self.bars(asset_class, symbol, timeframe, end=time, limit=1)
+        return bool(older)
+
     async def _range(
         self,
         provider: DataProvider,
@@ -144,8 +163,10 @@ class BarsService:
     ) -> list[Bar]:
         """Native bars with start <= time < end, through the cache.
 
-        The cache holds one contiguous run per key. A request that touches or overlaps
-        the run extends it; a request far away from it is served straight from the provider.
+        The cache holds one contiguous run per key. A request that touches, overlaps or
+        ends within BRIDGE_BARS below the run extends it (a volume profile a few days back
+        stays cached while its edges are dragged); a request further away is served
+        straight from the provider.
         """
         key = (instrument.asset_class, instrument.symbol, timeframe)
         closed_before = int(self._clock()) - timeframe.seconds  # newer bars may still change
@@ -156,7 +177,7 @@ class BarsService:
             if hi > start and key not in self._runs:
                 self._runs[key] = _Run(start, hi, [b for b in bars if b.time < hi])
             return bars
-        if end < run.lo or start > run.hi:
+        if run.lo - end > BRIDGE_BARS * timeframe.seconds or start > run.hi:
             return await provider.get_bars(instrument, timeframe, start, end)
         async with run.lock:
             if start < run.lo:

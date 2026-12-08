@@ -108,3 +108,42 @@ def test_provider_errors_map_to_codes(error, code, status):
     )
     assert r.status_code == status
     assert r.json() == {"error": {"code": code, "message": str(error)}}
+
+
+def test_volume_profile_shape():
+    c = client()
+    bars = c.get(
+        "/api/bars",
+        params={"asset_class": "crypto", "symbol": "BTC/USD", "timeframe": "1h", "limit": 50},
+    ).json()["bars"]
+    r = c.get(
+        "/api/volume-profile",
+        params={
+            "asset_class": "crypto",
+            "symbol": "BTC/USD",
+            "start": bars[0]["time"],
+            "end": bars[-1]["time"],
+            "rows": 10,
+            "value_area": 0.7,
+        },
+    )
+    body = r.json()
+    assert r.status_code == 200
+    assert set(body) == {
+        "timeframe_used", "volume_kind", "price_low", "price_high", "row_height", "rows",
+        "poc_row", "vah", "val", "total_volume",
+    }  # fmt: skip
+    assert body["timeframe_used"] == "1m" and body["volume_kind"] == "real"
+    assert len(body["rows"]) == 10
+    assert set(body["rows"][0]) == {"price_low", "price_high", "up", "down"}
+    assert body["price_low"] <= body["val"] < body["vah"] <= body["price_high"]
+    assert 0 <= body["poc_row"] < 10
+
+
+def test_volume_profile_rejects_a_backwards_range():
+    r = client().get(
+        "/api/volume-profile",
+        params={"asset_class": "crypto", "symbol": "BTC/USD", "start": 2000, "end": 1000},
+    )
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "bad_request"

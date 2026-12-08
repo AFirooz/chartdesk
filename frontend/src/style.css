@@ -38,9 +38,33 @@ body {
   flex: none;
 }
 
-#chart {
+#workspace {
+  display: flex;
   flex: 1;
   min-height: 0;
+}
+
+#drawbar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: none;
+  width: 34px;
+  padding: 6px 4px;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+}
+
+#drawbar button {
+  width: 25px;
+  padding: 0;
+  font-size: 14px;
+}
+
+#chart {
+  position: relative;
+  flex: 1;
+  min-width: 0;
 }
 
 button,
@@ -100,7 +124,12 @@ option:disabled {
   text-transform: uppercase;
 }
 
-.search ul {
+.menu {
+  position: relative;
+}
+
+.search ul,
+.menu ul {
   position: absolute;
   top: 26px;
   left: 0;
@@ -115,7 +144,12 @@ option:disabled {
   border: 1px solid var(--border);
 }
 
-.search li {
+.menu ul {
+  width: max-content;
+}
+
+.search li,
+.menu li {
   display: flex;
   gap: 10px;
   padding: 4px 8px;
@@ -123,7 +157,8 @@ option:disabled {
 }
 
 .search li.selected,
-.search li:hover {
+.search li:hover,
+.menu li:hover {
   background: var(--accent);
   color: #fff;
 }
@@ -155,4 +190,130 @@ option:disabled {
 #status.error {
   border-color: var(--error);
   color: var(--error);
+}
+
+/* Indicator legend, over the top-left of the chart */
+
+.legend {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.legend-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  padding: 0 4px;
+  border-radius: 3px;
+  pointer-events: auto;
+}
+
+.legend-row:hover {
+  background: var(--panel);
+}
+
+.legend-row.off .legend-title {
+  color: var(--muted);
+}
+
+.legend-title {
+  cursor: default;
+  user-select: none;
+}
+
+.legend-values {
+  display: flex;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-row button {
+  height: 18px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  visibility: hidden;
+}
+
+.legend-row:hover button {
+  visibility: visible;
+}
+
+.legend-row button:hover {
+  color: var(--text);
+}
+
+/* Indicator settings dialog */
+
+dialog.settings {
+  min-width: 340px;
+  padding: 12px 14px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+dialog.settings::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+dialog.settings h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+dialog.settings h4 {
+  margin: 10px 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: normal;
+  text-transform: uppercase;
+}
+
+dialog.settings .field,
+dialog.settings .line-row {
+  display: grid;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0;
+}
+
+dialog.settings .field {
+  grid-template-columns: 1fr 110px;
+}
+
+dialog.settings .line-row {
+  grid-template-columns: 1fr 34px 62px 76px;
+}
+
+dialog.settings .line-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+dialog.settings input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+dialog.settings input[type='color'] {
+  width: 34px;
+  padding: 1px 2px;
+}
+
+dialog.settings footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
 }

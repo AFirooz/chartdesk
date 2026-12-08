@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import type { Bar } from '../api/client';
+import { boxTool } from './box';
+import { ProfileCache, createFrvpTool } from './frvp';
+import { distanceToSegment, indexToTime, timeToIndex, type View } from './geometry';
+import { hlineTool } from './hline';
+import { lineTool } from './line';
+import { parseDrawings } from './store';
+
+const HOUR = 3600;
+const bar = (time: number): Bar => ({ time, open: 1, high: 1, low: 1, close: 1, volume: 0 });
+// Hourly bars 0h..4h, then a gap (closed market), then 10h and 11h.
+const bars = [0, 1, 2, 3, 4, 10, 11].map((h) => bar(h * HOUR));
+
+describe('timeToIndex', () => {
+  it('finds the bar that contains the time', () => {
+    expect(timeToIndex(bars, HOUR, 0)).toBe(0);
+    expect(timeToIndex(bars, HOUR, 2 * HOUR)).toBe(2);
+    expect(timeToIndex(bars, HOUR, 2 * HOUR + 1800)).toBe(2); // a finer timeframe's anchor
+    expect(timeToIndex(bars, HOUR, 11 * HOUR)).toBe(6);
+  });
+
+  it('puts a time inside a gap on the bar before the gap', () => {
+    expect(timeToIndex(bars, HOUR, 7 * HOUR)).toBe(4);
+  });
+
+  it('steps the timeframe outside the loaded bars', () => {
+    expect(timeToIndex(bars, HOUR, 13 * HOUR)).toBe(8); // two bars past the last
+    expect(timeToIndex(bars, HOUR, -3 * HOUR)).toBe(-3);
+    expect(timeToIndex(bars, HOUR, -1)).toBe(-1);
+  });
+
+  it('is 0 with no bars', () => {
+    expect(timeToIndex([], HOUR, 123)).toBe(0);
+  });
+});
+
+describe('indexToTime', () => {
+  it('returns bar open times, and steps outside the bars', () => {
+    expect(indexToTime(bars, HOUR, 5)).toBe(10 * HOUR);
+    expect(indexToTime(bars, HOUR, 4.6)).toBe(10 * HOUR); // rounds to the nearest bar
+    expect(indexToTime(bars, HOUR, 8)).toBe(13 * HOUR);
+    expect(indexToTime(bars, HOUR, -3)).toBe(-3 * HOUR);
+  });
+
+  it('round-trips with timeToIndex for any index', () => {
+    for (const index of [-5, -1, 0, 3, 6, 7, 30]) {
+      expect(timeToIndex(bars, HOUR, indexToTime(bars, HOUR, index))).toBe(index);
+    }
+  });
+});
+
+describe('distanceToSegment', () => {
+  const a = { x: 0, y: 0 };
+  const b = { x: 10, y: 0 };
+  it('measures to the segment, not the infinite line', () => {
+    expect(distanceToSegment({ x: 5, y: 3 }, a, b)).toBe(3);
+    expect(distanceToSegment({ x: 14, y: 3 }, a, b)).toBe(5);
+    expect(distanceToSegment({ x: 3, y: 4 }, a, a)).toBe(5); // zero-length segment
+  });
+});
+
+// A view where one hour is 10 px and price p sits at y = 100 - p.
+const view: View = {
+  x: (time) => (time / HOUR) * 10,
+  y: (price) => 100 - price,
+  width: 200,
+  height: 100,
+  barWidth: 10,
+};
+
+describe('tools', () => {
+  const a = { time: 0, price: 10 };
+  const b = { time: 10 * HOUR, price: 60 };
+
+  it('trend line: hit near the segment, handles at both ends', () => {
+    const line = lineTool.create('1', [a, b], HOUR);
+    expect(lineTool.handles(line, view)).toEqual([
+      { x: 0, y: 90 },
+      { x: 100, y: 40 },
+    ]);
+    expect(lineTool.hit(line, view, { x: 50, y: 66 })).toBe(true); // 1 px off the midpoint
+    expect(lineTool.hit(line, view, { x: 50, y: 20 })).toBe(false);
+    expect(lineTool.moveHandle(line, 1, { time: HOUR, price: 5 }, HOUR).b).toEqual({
+      time: HOUR,
+      price: 5,
+    });
+  });
+
+  it('horizontal line: one price, hit anywhere along it', () => {
+    const line = hlineTool.create('1', [{ time: 123, price: 30 }], HOUR);
+    expect(line).toEqual({ id: '1', kind: 'hline', price: 30 });
+    expect(hlineTool.hit(line, view, { x: 7, y: 72 })).toBe(true);
+    expect(hlineTool.hit(line, view, { x: 7, y: 80 })).toBe(false);
+    expect(hlineTool.moveHandle(line, 0, { time: 0, price: 44 }, HOUR).price).toBe(44);
+  });
+
+  it('box: four corner handles, each moving its own time and price', () => {
+    const box = boxTool.create('1', [a, b], HOUR);
+    expect(boxTool.handles(box, view)).toEqual([
+      { x: 0, y: 90 },
+      { x: 100, y: 40 },
+      { x: 0, y: 40 },
+      { x: 100, y: 90 },
+    ]);
+    expect(boxTool.hit(box, view, { x: 50, y: 60 })).toBe(true); // inside
+    expect(boxTool.hit(box, view, { x: 120, y: 60 })).toBe(false);
+    const to = { time: 2 * HOUR, price: 70 };
+    // Handle 2 is a's time with b's price.
+    expect(boxTool.moveHandle(box, 2, to, HOUR)).toMatchObject({
+      a: { time: 2 * HOUR, price: 10 },
+      b: { time: 10 * HOUR, price: 70 },
+    });
+    // Handle 3 is b's time with a's price.
+    expect(boxTool.moveHandle(box, 3, to, HOUR)).toMatchObject({
+      a: { time: 0, price: 70 },
+      b: { time: 2 * HOUR, price: 60 },
+    });
+  });
+});
+
+describe('volume profile tool', () => {
+  // No symbol, so nothing is fetched: the tool falls back to the full pane height.
+  const tool = createFrvpTool(new ProfileCache(() => undefined, () => {}));
+  const a = { time: 6 * HOUR, price: 50 };
+  const b = { time: 2 * HOUR, price: 10 };
+
+  it('stores the range in time order, with an exclusive end that includes the last bar', () => {
+    expect(tool.create('1', [a, b], HOUR)).toEqual({
+      id: '1',
+      kind: 'frvp',
+      start: 2 * HOUR,
+      end: 7 * HOUR,
+      rows: 24,
+      valueArea: 0.7,
+    });
+  });
+
+  it('runs from the first bar\'s left edge to the last bar\'s right edge', () => {
+    const frvp = tool.create('1', [a, b], HOUR);
+    // Bar centres are at 10 px per hour; edges are half a bar to the left.
+    expect(tool.handles(frvp, view)).toEqual([
+      { x: 15, y: 50 },
+      { x: 65, y: 50 },
+    ]);
+    expect(tool.hit(frvp, view, { x: 16, y: 20 })).toBe(true); // left edge
+    expect(tool.hit(frvp, view, { x: 64, y: 80 })).toBe(true); // right edge
+    expect(tool.hit(frvp, view, { x: 25, y: 50 })).toBe(true); // histogram area (first 30%)
+    expect(tool.hit(frvp, view, { x: 45, y: 50 })).toBe(false); // open space inside
+    expect(tool.hit(frvp, view, { x: 80, y: 50 })).toBe(false);
+  });
+
+  it('dragging an edge keeps at least one bar in the range', () => {
+    const frvp = tool.create('1', [a, b], HOUR);
+    expect(tool.moveHandle(frvp, 0, { time: 4 * HOUR, price: 0 }, HOUR).start).toBe(4 * HOUR);
+    expect(tool.moveHandle(frvp, 0, { time: 9 * HOUR, price: 0 }, HOUR).start).toBe(6 * HOUR);
+    expect(tool.moveHandle(frvp, 1, { time: 8 * HOUR, price: 0 }, HOUR).end).toBe(9 * HOUR);
+    expect(tool.moveHandle(frvp, 1, { time: 0, price: 0 }, HOUR).end).toBe(3 * HOUR);
+  });
+
+  it('is at least one bar wide when both ends land on the same bar', () => {
+    // A range made on a finer timeframe, seen on this one.
+    const narrow = { ...tool.create('1', [a, a], HOUR), end: 6 * HOUR + 60 };
+    const [left, right] = tool.handles(narrow, view);
+    expect(right!.x - left!.x).toBe(10);
+  });
+});
+
+describe('parseDrawings', () => {
+  it('keeps well-formed drawings and drops the rest', () => {
+    const good = [
+      { id: '1', kind: 'line', a: { time: 1, price: 2 }, b: { time: 3, price: 4 } },
+      { id: '2', kind: 'hline', price: 5 },
+      { id: '3', kind: 'box', a: { time: 1, price: 2 }, b: { time: 3, price: 4 } },
+      { id: '7', kind: 'frvp', start: 100, end: 200, rows: 24, valueArea: 0.7 },
+    ];
+    const bad = [
+      { id: '4', kind: 'line', a: { time: 1, price: 2 } },
+      { id: '5', kind: 'hline', price: 'x' },
+      { kind: 'hline', price: 5 },
+      { id: '6', kind: 'circle' },
+      { id: '8', kind: 'frvp', start: 200, end: 100, rows: 24, valueArea: 0.7 },
+      { id: '9', kind: 'frvp', start: 100, end: 200, rows: 0, valueArea: 7 },
+      null,
+    ];
+    expect(parseDrawings([...good, ...bad])).toEqual(good);
+    expect(parseDrawings('nope')).toEqual([]);
+  });
+});

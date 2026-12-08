@@ -15,6 +15,7 @@ from backend.core.provider import (
     UnknownSymbol,
 )
 from backend.services.bars import BarsService
+from backend.services.volume_profile import profile_for_range
 
 router = APIRouter(prefix="/api")
 
@@ -80,3 +81,21 @@ async def bars(
         "bars": found,
         "has_more": has_more,
     }
+
+
+@router.get("/volume-profile")
+async def volume_profile(
+    request: Request,
+    asset_class: AssetClass,
+    symbol: str,
+    start: Annotated[int, Query(ge=0)],
+    end: Annotated[int, Query(gt=0)],
+    rows: Annotated[int, Query(ge=1, le=500)] = 24,
+    value_area: Annotated[float, Query(gt=0, le=1)] = 0.70,
+) -> dict:
+    """Volume by price for start <= time < end. `value_area` is a share, 0.7 for 70%."""
+    if end <= start:
+        return _error("bad_request", "end: must be later than start", 400)
+    return await profile_for_range(
+        _bars(request), asset_class, symbol, start, end, rows, value_area
+    )

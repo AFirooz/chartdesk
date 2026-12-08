@@ -1,0 +1,209 @@
+// Fixed range volume profile: a histogram of volume by price over a picked time
+// range, with the point of control (POC) and the value area (VAH, VAL) marked.
+//
+// The drawing stores only the range and options. The profile itself comes from
+// the backend, which uses finer bars than the chart shows, and is refetched when
+// the range or options change.
+
+import {
+  ApiError,
+  fetchVolumeProfile,
+  type AssetClass,
+  type VolumeProfile,
+} from '../api/client';
+import { HIT_DISTANCE, type Tool, type View } from './geometry';
+import type { Drawing } from './store';
+
+export type Frvp = Extract<Drawing, { kind: 'frvp' }>;
+
+export const FRVP_DEFAULTS = { rows: 24, valueArea: 0.7 };
+const REFETCH_DELAY_MS = 300; // while an edge is being dragged
+const WIDEST_ROW = 0.3; // the longest row, as a share of the range's width
+const UP = '38, 166, 154';
+const DOWN = '239, 83, 80';
+const POC = '#f5a623';
+const EDGE = '#5d6b98';
+
+interface Entry {
+  key: string;
+  profile?: VolumeProfile;
+  error?: string;
+  timer?: number;
+}
+
+/** Profiles by drawing id, fetched as needed. Shows the old one while a new one loads. */
+export class ProfileCache {
+  private readonly entries = new Map<string, Entry>();
+
+  constructor(
+    private readonly symbol: () => { assetClass: AssetClass; symbol: string } | undefined,
+    private readonly onLoad: () => void,
+  ) {}
+
+  get(drawing: Frvp): Entry | undefined {
+    const target = this.symbol();
+    if (!target) return undefined;
+    const { assetClass, symbol } = target;
+    const key = [assetClass, symbol, drawing.start, drawing.end, drawing.rows, drawing.valueArea]
+      .join('|');
+    let entry = this.entries.get(drawing.id);
+    if (entry?.key === key) return entry;
+
+    window.clearTimeout(entry?.timer);
+    entry = { key, profile: entry?.profile };
+    this.entries.set(drawing.id, entry);
+    const current = entry;
+    current.timer = window.setTimeout(
+      () => {
+        fetchVolumeProfile(
+          assetClass, symbol, drawing.start, drawing.end, drawing.rows, drawing.valueArea,
+        )
+          .then((profile) => {
+            current.profile = profile;
+            current.error = undefined;
+          })
+          .catch((error: unknown) => {
+            current.error = error instanceof ApiError ? error.message : 'Could not load';
+          })
+          .finally(() => {
+            if (this.entries.get(drawing.id) === current) this.onLoad();
+          });
+      },
+      current.profile ? REFETCH_DELAY_MS : 0,
+    );
+    return entry;
+  }
+
+  /** Forget everything, e.g. when the symbol changes. */
+  clear(): void {
+    for (const entry of this.entries.values()) window.clearTimeout(entry.timer);
+    this.entries.clear();
+  }
+}
+
+interface Frame {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
+  /** The box on screen: the time range across, the profile's price range (or the pane) down. */
+  const frame = (drawing: Frvp, view: View, profile?: VolumeProfile): Frame | null => {
+    const start = view.x(drawing.start);
+    const end = view.x(drawing.end);
+    if (start === null || end === null) return null;
+    // x() is a bar's centre; the range runs from the first bar's left edge. On a
+    // coarser timeframe both ends can land on one bar, so keep at least a bar's width.
+    const left = start - view.barWidth / 2;
+    const right = Math.max(end - view.barWidth / 2, left + view.barWidth);
+    const top = profile?.rows.length ? view.y(profile.price_high) : 0;
+    const bottom = profile?.rows.length ? view.y(profile.price_low) : view.height;
+    return top === null || bottom === null ? null : { left, right, top, bottom };
+  };
+
+  const placed = (drawing: Frvp, view: View): Frame | null =>
+    frame(drawing, view, drawing.id === 'preview' ? undefined : profiles.get(drawing)?.profile);
+
+  return {
+    clicks: 2,
+    create: (id, [a, b], step) => ({
+      id,
+      kind: 'frvp',
+      start: Math.min(a!.time, b!.time),
+      end: Math.max(a!.time, b!.time) + step, // exclusive: include the last clicked bar
+      ...FRVP_DEFAULTS,
+    }),
+    // Left edge, right edge.
+    handles: (drawing, view) => {
+      const box = placed(drawing, view);
+      if (!box) return [];
+      const y = (Math.max(box.top, 0) + Math.min(box.bottom, view.height)) / 2;
+      return [
+        { x: box.left, y },
+        { x: box.right, y },
+      ];
+    },
+    moveHandle: (drawing, handle, to, step) =>
+      handle === 0
+        ? { ...drawing, start: Math.min(to.time, drawing.end - step) }
+        : { ...drawing, end: Math.max(to.time + step, drawing.start + step) },
+    // The two edges and the histogram, not the whole box, so the chart can
+    // still be panned by dragging inside a wide profile.
+    hit: (drawing, view, at) => {
+      const box = placed(drawing, view);
+      if (!box || at.y < box.top - HIT_DISTANCE || at.y > box.bottom + HIT_DISTANCE) return false;
+      const nearEdge = (x: number): boolean => Math.abs(at.x - x) <= HIT_DISTANCE;
+      const inHistogram =
+        at.x >= box.left && at.x <= box.left + (box.right - box.left) * WIDEST_ROW;
+      return nearEdge(box.left) || nearEdge(box.right) || inHistogram;
+    },
+    draw: (context, drawing, view) => {
+      const entry = drawing.id === 'preview' ? undefined : profiles.get(drawing);
+      const profile = entry?.profile;
+      const box = frame(drawing, view, profile);
+      if (!box) return;
+      const width = box.right - box.left;
+
+      context.fillStyle = 'rgba(93, 107, 152, 0.10)';
+      context.fillRect(box.left, box.top, width, box.bottom - box.top);
+      context.strokeStyle = EDGE;
+      context.lineWidth = 1;
+      for (const x of [box.left, box.right]) {
+        context.beginPath();
+        context.moveTo(Math.round(x) + 0.5, box.top);
+        context.lineTo(Math.round(x) + 0.5, box.bottom);
+        context.stroke();
+      }
+
+      const label = (text: string): void => {
+        context.font = '10px sans-serif';
+        context.fillStyle = '#9aa0b4';
+        context.textBaseline = 'top';
+        context.fillText(text, box.left + 4, Math.max(box.top, 0) + 3);
+      };
+      if (!profile) return label(entry?.error ?? (drawing.id === 'preview' ? '' : 'Loading…'));
+      if (profile.rows.length === 0 || profile.poc_row === null) return label('No data in range');
+
+      const largest = Math.max(...profile.rows.map((row) => row.up + row.down));
+      const scale = largest > 0 ? (width * WIDEST_ROW) / largest : 0;
+      const hairline = profile.row_height * 1e-6;
+      for (const row of profile.rows) {
+        // Through the price scale, so rows stay correct on the log scale.
+        const top = view.y(row.price_high);
+        const bottom = view.y(row.price_low);
+        if (top === null || bottom === null) continue;
+        const height = Math.max(bottom - top - 1, 1);
+        const inValueArea =
+          row.price_low >= profile.val - hairline && row.price_high <= profile.vah + hairline;
+        const alpha = inValueArea ? 0.6 : 0.25;
+        const up = row.up * scale;
+        context.fillStyle = `rgba(${UP}, ${alpha})`;
+        context.fillRect(box.left, top, up, height);
+        context.fillStyle = `rgba(${DOWN}, ${alpha})`;
+        context.fillRect(box.left + up, top, row.down * scale, height);
+      }
+
+      const level = (price: number, lineWidth: number, color: string): void => {
+        const y = view.y(price);
+        if (y === null) return;
+        context.strokeStyle = color;
+        context.lineWidth = lineWidth;
+        context.beginPath();
+        context.moveTo(box.left, Math.round(y) + 0.5);
+        context.lineTo(box.right, Math.round(y) + 0.5);
+        context.stroke();
+      };
+      const poc = profile.rows[profile.poc_row]!;
+      level(profile.vah, 1, EDGE);
+      level(profile.val, 1, EDGE);
+      level((poc.price_low + poc.price_high) / 2, 2, POC);
+
+      const tags = [profile.timeframe_used + ' bars'];
+      if (profile.volume_kind === 'tick') tags.push('tick volume');
+      if (entry?.error) tags.push(entry.error);
+      label(tags.join(' · '));
+    },
+  };
+}

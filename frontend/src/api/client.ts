@@ -4,6 +4,15 @@ export type AssetClass = 'equity' | 'fx' | 'crypto';
 
 export const TIMEFRAMES = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];
+export const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
+  '1m': 60,
+  '5m': 300,
+  '15m': 900,
+  '1h': 3600,
+  '4h': 14400,
+  '1d': 86400,
+  '1w': 604800,
+};
 
 export interface Instrument {
   symbol: string;
@@ -35,6 +44,19 @@ export interface BarsResponse {
   timeframe: Timeframe;
   bars: Bar[];
   has_more: boolean;
+}
+
+export interface VolumeProfile {
+  timeframe_used: Timeframe;
+  volume_kind: 'real' | 'tick';
+  price_low: number;
+  price_high: number;
+  row_height: number;
+  rows: { price_low: number; price_high: number; up: number; down: number }[]; // lowest first
+  poc_row: number | null; // null when the range has no bars
+  vah: number;
+  val: number;
+  total_volume: number;
 }
 
 export class ApiError extends Error {
@@ -92,4 +114,23 @@ export function fetchBars(
   limit?: number,
 ): Promise<BarsResponse> {
   return get('bars', { asset_class: assetClass, symbol, timeframe, end, limit });
+}
+
+/** Volume by price for start <= time < end. `valueArea` is a share: 0.7 for 70%. */
+export function fetchVolumeProfile(
+  assetClass: AssetClass,
+  symbol: string,
+  start: number,
+  end: number,
+  rows: number,
+  valueArea: number,
+): Promise<VolumeProfile> {
+  return get('volume-profile', {
+    asset_class: assetClass,
+    symbol,
+    start,
+    end,
+    rows,
+    value_area: valueArea,
+  });
 }

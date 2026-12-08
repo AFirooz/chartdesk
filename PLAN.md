@@ -283,8 +283,9 @@ Each is a pure function from bars to one or more arrays of `{time, value}`, draw
 // lsma = intercept + slope * (n - 1)
 ```
 
+- **Settings, as built** (owner's request, 2026-12-07: "like TradingView, custom build it and choose colour and line format"): the toolbar's Indicators menu only adds. Each instance has a legend row over the chart with hide, settings and remove, and shows its values under the crosshair. The settings dialog has inputs (length, source, LSMA offset; the four Ichimoku lengths) and, per line, colour, width 1 to 4 px, style solid / dashed / dotted and a show switch. Defaults stay at the brief's values, which are also TradingView's. Settings are global, not per symbol.
 - **Owner's reference setup** (added 2026-12-07 from the owner's notes): on BTC daily, SMMA length 200 with source `low` (green) and LSMA length 200, offset 0, source `close` (purple). So `source` (open, high, low, close) is a per-instance setting next to length and colour, lengths of 200 and more must work, and this setup is the milestone 2 check against the owner's reference chart.
-- **SMMA warm-up:** SMMA is recursive, so its value depends on where the series starts. Compute it over every loaded bar, and recompute when older history arrives. At length 200 the seed still carries about 1% weight after 920 bars, so the newest values on a 1,000-bar load are close to a full-history reference and the oldest visible ones are not.
+- **SMMA warm-up:** SMMA is recursive, so its value depends on where the series starts. Compute it over every loaded bar, and recompute when older history arrives. As built: an indicator definition may declare a warm-up (SMMA: 7 lengths, which leaves the seed under 0.1% weight), and the chart keeps 1,000 bars plus the largest warm-up loaded, up to the API's 5,000-bar limit.
 - **Ichimoku offsets:** Span A and Span B are drawn `displacement - 1` bars ahead of the bar they are computed on; Chikou is drawn `displacement - 1` bars back. This matches TradingView.
 - **Future bars:** drawing ahead needs timestamps past the last bar. Generate them by stepping the timeframe from the last bar. For stocks and FX this ignores closed hours; that is acceptable in version 1.
 - **Cloud fill:** shade between Span A and Span B, green when A is above B and red otherwise. This needs a custom primitive.
@@ -302,7 +303,9 @@ Each is a pure function from bars to one or more arrays of `{time, value}`, draw
 - **Anchors are data coordinates,** never pixels, so drawings survive zoom, scroll, timeframe changes and the log toggle.
 - **Editing:** select by click, drag an anchor to adjust, Delete to remove, Escape to cancel a drawing in progress.
 - **Persistence:** browser `localStorage`, keyed by asset class and symbol. Indicator settings, the last symbol, timeframe and scale mode are saved the same way.
-- **Build or reuse:** first evaluate the npm package [`lightweight-charts-drawing`](https://cdn.jsdelivr.net/npm/lightweight-charts-drawing@0.1.1/README.md), which offers trend lines, rectangles and more for this library. Use it for lines and boxes only if it works with the current v5 release and its licence is permissive. Otherwise write the three tools as primitives; the library's own plugin examples include a trend line and a rectangle. The FRVP tool is custom either way.
+- **Build or reuse, decided 2026-12-07: built.** `lightweight-charts-drawing` 0.11.2 is MIT and declares `lightweight-charts ^5.0.0`, so it passes the brief's two tests. It was not used because the FRVP tool needs its own placing, selecting, dragging and saving code anyway, and one mechanism for all four tools is less code than two; the package is 2.9 MB unpacked for two shapes; it has gone from 0.1 to 0.11 with one anonymous maintainer, which is a poor fit for an app that will hold broker credentials. The three tools are small series-primitive drawings in `drawings/`.
+- **As built:** tools are click, then click. One primitive draws every drawing. Clicking a drawing selects it without blocking the chart's pan; only grabbing a handle (or a horizontal line) takes the mouse from the chart. An anchor seen on a coarser timeframe sits on the bar that contains its time; times outside the loaded bars are placed by stepping the timeframe.
+- **Original note:** first evaluate the npm package [`lightweight-charts-drawing`](https://cdn.jsdelivr.net/npm/lightweight-charts-drawing@0.1.1/README.md), which offers trend lines, rectangles and more for this library. Use it for lines and boxes only if it works with the current v5 release and its licence is permissive. Otherwise write the three tools as primitives; the library's own plugin examples include a trend line and a rectangle. The FRVP tool is custom either way.
 
 ## Fixed range volume profile (FRVP)
 
@@ -331,6 +334,15 @@ The user picks a start and an end on the chart, and the app draws a horizontal h
 5. Value area: start with the POC row. Repeatedly compare the next row above with the next row below and add the larger (both on a tie), until the included volume reaches the value-area share. VAH = top of the highest included row; VAL = bottom of the lowest.
 
 Matching TradingView's numbers exactly is not required. The result must be deterministic and unit-tested.
+
+**As built (2026-12-07)**
+
+- **Which history check:** a first bar more than 3 bars after the start triggers one extra lookup for any older bar at that timeframe. Older bars exist: the gap is a market closure, keep the timeframe. None: history does not reach, use the next coarser one. Without this, every stock range starting on a weekend would fall back.
+- **POC tie:** nearest the middle of the range, then the lower row.
+- **`value_area`** in the API is a share (0.7), not a percentage. `poc_row` is null and `rows` is empty when the range has no bars.
+- **Range:** `start <= time < end`. The drawing stores an exclusive end (last clicked bar plus one bar), so the range means the same thing on every timeframe.
+- **Cache:** a profile range that ends within 5,000 bars below the cached run extends that run, so dragging an edge refetches only the new bars.
+- **Selecting:** a profile is hit on its two edges and its histogram, not its whole box, so the chart can be panned from inside a wide profile.
 
 **Response**
 
