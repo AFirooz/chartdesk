@@ -7,6 +7,7 @@ import {
   type Instrument,
   type Timeframe,
 } from '../api/client';
+import type { LiveMode } from '../chart/live';
 import { SymbolSearch } from './search';
 
 const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
@@ -35,6 +36,7 @@ export class Toolbar {
   private readonly timeframeButtons = new Map<Timeframe, HTMLButtonElement>();
   private readonly logButton = document.createElement('button');
   private readonly source = document.createElement('span');
+  private readonly live = document.createElement('span');
   private classes: AssetClassInfo[] = [];
 
   constructor(root: HTMLElement, handlers: ToolbarHandlers, indicators: MenuItem[]) {
@@ -68,6 +70,7 @@ export class Toolbar {
     const spacer = document.createElement('div');
     spacer.className = 'spacer';
     this.source.className = 'source';
+    this.live.className = 'live';
 
     root.append(
       this.classSelect,
@@ -77,6 +80,7 @@ export class Toolbar {
       menu('Indicators', indicators, handlers.onAddIndicator),
       this.name,
       spacer,
+      this.live,
       this.source,
     );
   }
@@ -104,6 +108,18 @@ export class Toolbar {
   setInstrument(instrument: Instrument): void {
     this.search.setSymbol(instrument.symbol);
     this.name.textContent = instrument.name;
+  }
+
+  /** "Live" when the stream runs, "Polling" (with the reason as a tooltip) when it failed. */
+  setLive(mode: LiveMode, detail?: string): void {
+    this.live.dataset.mode = mode;
+    this.live.textContent = { connecting: '', live: '● Live', polling: '● Polling' }[mode];
+    this.live.title =
+      mode === 'polling'
+        ? `Live stream unavailable (${detail ?? 'closed'}). Refreshing every 5 s.`
+        : mode === 'live'
+          ? 'The last bar updates as trades happen.'
+          : '';
   }
 
   setTimeframe(timeframe: Timeframe): void {

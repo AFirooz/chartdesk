@@ -79,6 +79,7 @@ chart.onData = ({ assetClass, bars, timeframe, instrument }) => {
   indicators.setData(bars, step, precision);
   drawings.setContext({ assetClass, symbol: instrument.symbol, bars, step, precision });
 };
+chart.onLive = (mode, detail) => toolbar.setLive(mode, detail);
 chart.api.subscribeCrosshairMove((param) => legend.setValues(indicators.valuesAt(param)));
 legend.render();
 

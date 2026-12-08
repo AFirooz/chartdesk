@@ -107,6 +107,17 @@ option:disabled {
   flex: 1;
 }
 
+.live {
+  white-space: nowrap;
+  font-size: 11px;
+}
+.live[data-mode='live'] {
+  color: #26a69a;
+}
+.live[data-mode='polling'] {
+  color: #f5a623;
+}
+
 .instrument-name,
 .source {
   color: var(--muted);

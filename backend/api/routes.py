@@ -1,8 +1,10 @@
-"""REST endpoints. Providers appear here only as a display label."""
+"""REST endpoints and the live stream. Providers appear here only as a display label."""
 
+import contextlib
 from typing import Annotated
 
-from fastapi import APIRouter, FastAPI, Query, Request
+import anyio
+from fastapi import APIRouter, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -15,9 +17,11 @@ from backend.core.provider import (
     UnknownSymbol,
 )
 from backend.services.bars import BarsService
+from backend.services.streams import StreamHub
 from backend.services.volume_profile import profile_for_range
 
 router = APIRouter(prefix="/api")
+SEND_INTERVAL = 0.25  # seconds; at most four messages a second per client, newest bar wins
 
 # error class -> (code, HTTP status). Anything else from a provider is an upstream error.
 ERRORS: dict[type[ProviderError], tuple[str, int]] = {
@@ -28,6 +32,10 @@ ERRORS: dict[type[ProviderError], tuple[str, int]] = {
 }
 
 
+def error_code(exc: ProviderError) -> tuple[str, int]:
+    return ERRORS.get(type(exc), ("upstream_error", 502))
+
+
 def _error(code: str, message: str, status: int) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
 
@@ -35,7 +43,7 @@ def _error(code: str, message: str, status: int) -> JSONResponse:
 def add_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ProviderError)
     async def provider_error(_: Request, exc: ProviderError) -> JSONResponse:
-        code, status = ERRORS.get(type(exc), ("upstream_error", 502))
+        code, status = error_code(exc)
         return _error(code, str(exc), status)
 
     @app.exception_handler(RequestValidationError)
@@ -99,3 +107,53 @@ async def volume_profile(
     return await profile_for_range(
         _bars(request), asset_class, symbol, start, end, rows, value_area
     )
+
+
+@router.websocket("/stream")
+async def stream(websocket: WebSocket) -> None:
+    """Sends {"type": "bar", "bar": ...} each time the current bar changes. On failure sends
+    {"type": "error", "error": {"code", "message"}} and closes; the client then polls."""
+    await websocket.accept()
+
+    async def fail(code: str, message: str) -> None:
+        await websocket.send_json({"type": "error", "error": {"code": code, "message": message}})
+        await websocket.close()
+
+    params = websocket.query_params
+    try:
+        asset_class = AssetClass(params.get("asset_class", ""))
+        timeframe = Timeframe(params.get("timeframe", ""))
+        symbol = params["symbol"]
+    except (KeyError, ValueError):
+        return await fail("bad_request", "asset_class, symbol and timeframe are required.")
+
+    hub: StreamHub = websocket.app.state.streams
+    failure: ProviderError | None = None
+
+    async with anyio.create_task_group() as tasks:
+
+        async def send_bars() -> None:
+            nonlocal failure
+            try:
+                async with hub.subscribe(asset_class, symbol, timeframe) as subscriber:
+                    while True:
+                        for bar in await subscriber.next():
+                            await websocket.send_json({"type": "bar", "bar": bar.model_dump()})
+                        await anyio.sleep(SEND_INTERVAL)
+            except ProviderError as exc:
+                failure = exc
+            finally:
+                tasks.cancel_scope.cancel()
+
+        async def wait_for_close() -> None:
+            # The client leaving must close the upstream even when no bars are arriving.
+            while (await websocket.receive())["type"] != "websocket.disconnect":
+                pass
+            tasks.cancel_scope.cancel()
+
+        tasks.start_soon(send_bars)
+        tasks.start_soon(wait_for_close)
+
+    if failure:
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            await fail(error_code(failure)[0], str(failure))

@@ -8,7 +8,7 @@ closures, and remembers closed bars so scrolling and reloading are cheap.
 import asyncio
 import time
 from bisect import bisect_left
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 
 from backend.core.models import AssetClass, Bar, Instrument, Timeframe
@@ -145,6 +145,35 @@ class BarsService:
         base = base_timeframe(provider, timeframe)
         found = await self._range(provider, instrument, base, start, end)
         return instrument, found if base is timeframe else aggregate(found, timeframe)
+
+    async def stream(
+        self, asset_class: AssetClass, symbol: str, timeframe: Timeframe
+    ) -> AsyncIterator[Bar]:
+        """The current bar each time it changes. A timeframe the provider lacks is built from
+        its base timeframe's stream plus the closed base bars already in the bucket."""
+        provider = self._registry.get(asset_class)
+        instrument = await self.instrument(asset_class, symbol)
+        base = base_timeframe(provider, timeframe)
+        if base is timeframe:
+            async for bar in provider.stream_bars(instrument, timeframe):
+                yield bar
+            return
+        bucket = bucket_start(int(self._clock()), timeframe)
+        parts = {
+            b.time: b
+            for b in await self._range(
+                provider, instrument, base, bucket, bucket + timeframe.seconds
+            )
+        }
+        async for bar in provider.stream_bars(instrument, base):
+            start = bucket_start(bar.time, timeframe)
+            if start < bucket:
+                continue
+            if start > bucket:
+                bucket, parts = start, {}
+            parts[bar.time] = bar
+            (combined,) = aggregate([parts[t] for t in sorted(parts)], timeframe)
+            yield combined
 
     async def has_bars_before(
         self, asset_class: AssetClass, symbol: str, timeframe: Timeframe, time: int

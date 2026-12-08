@@ -147,3 +147,55 @@ def test_volume_profile_rejects_a_backwards_range():
     )
     assert r.status_code == 400
     assert r.json()["error"]["code"] == "bad_request"
+
+
+# --- live stream -----------------------------------------------------------
+
+
+def test_stream_sends_the_current_bar():
+    with client().websocket_connect(
+        "/api/stream?asset_class=crypto&symbol=BTC/USD&timeframe=1m"
+    ) as ws:
+        message = ws.receive_json()
+    assert message["type"] == "bar"
+    assert set(message["bar"]) == {"time", "open", "high", "low", "close", "volume"}
+    assert message["bar"]["time"] % 60 == 0
+
+
+def test_stream_builds_a_timeframe_the_provider_lacks():
+    with client().websocket_connect(
+        "/api/stream?asset_class=crypto&symbol=BTC/USD&timeframe=4h"
+    ) as ws:
+        message = ws.receive_json()
+    assert message["bar"]["time"] % (4 * 3600) == 0
+
+
+@pytest.mark.parametrize(
+    ("query", "code"),
+    [
+        ("asset_class=crypto&symbol=BTC/USD&timeframe=2m", "bad_request"),
+        ("asset_class=crypto&timeframe=1m", "bad_request"),
+        ("asset_class=crypto&symbol=NOPE/USD&timeframe=1m", "unknown_symbol"),
+    ],
+)
+def test_stream_errors_are_sent_then_the_socket_closes(query, code):
+    with client().websocket_connect(f"/api/stream?{query}") as ws:
+        message = ws.receive_json()
+    assert message["type"] == "error"
+    assert message["error"]["code"] == code
+
+
+def test_stream_reports_a_provider_failure():
+    class Broken(FakeProvider):
+        async def stream_bars(self, instrument, timeframe):
+            raise ProviderUnavailable("feed is down")
+            yield
+
+    with client(Broken()).websocket_connect(
+        "/api/stream?asset_class=crypto&symbol=BTC/USD&timeframe=1m"
+    ) as ws:
+        message = ws.receive_json()
+    assert message == {
+        "type": "error",
+        "error": {"code": "upstream_error", "message": "feed is down"},
+    }

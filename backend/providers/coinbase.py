@@ -3,14 +3,23 @@
 Docs: https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles
 Candles are [time, low, high, open, close, volume], newest first, at most 300 per
 request, and `start`/`end` are both inclusive (checked against the live API 2026-12-07).
+
+Live bars are built from the WebSocket feed's `matches` channel (one message per trade),
+starting from the current candle fetched over REST (checked against the live feed
+2026-12-08: "subscriptions", then "last_match", then "match" messages; an unknown product
+gets {"type": "error", "reason": "... is not a valid product"}).
 """
 
 import asyncio
+import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
+import websockets
 
 from backend.core.models import AssetClass, Bar, Instrument, Timeframe
 from backend.core.provider import (
@@ -25,6 +34,14 @@ PAGE_SIZE = 300
 MIN_INTERVAL = 0.11  # public limit is 10 requests per second per IP
 ATTEMPTS = 3
 PRODUCTS_TTL = 3600
+FEED_URL = "wss://ws-feed.exchange.coinbase.com"
+RECONNECTS = 3  # consecutive failed connections before the stream gives up
+
+Connect = Callable[[str], AbstractAsyncContextManager[Any]]
+
+
+def _connect(url: str) -> AbstractAsyncContextManager[Any]:
+    return websockets.connect(url, max_size=2**20)
 
 
 class CoinbaseProvider:
@@ -39,8 +56,10 @@ class CoinbaseProvider:
         client: httpx.AsyncClient | None = None,
         min_interval: float = MIN_INTERVAL,
         retry_delay: float = 0.5,
+        connect: Connect = _connect,
     ):
         self._client = client or httpx.AsyncClient(base_url=BASE_URL, timeout=15)
+        self._connect = connect
         self._min_interval = min_interval
         self._retry_delay = retry_delay
         self._throttle_lock = asyncio.Lock()
@@ -108,8 +127,50 @@ class CoinbaseProvider:
         return [by_time[t] for t in sorted(by_time)]
 
     async def stream_bars(self, instrument: Instrument, timeframe: Timeframe) -> AsyncIterator[Bar]:
-        raise ProviderUnavailable("Live streaming is not built yet (milestone 5).")
-        yield  # pragma: no cover  (makes this an async generator)
+        product = self._to_native(instrument.symbol)
+        subscribe = json.dumps(
+            {"type": "subscribe", "product_ids": [product], "channels": ["matches"]}
+        )
+        failures = 0
+        while True:
+            try:
+                async with self._connect(FEED_URL) as ws:
+                    await ws.send(subscribe)
+                    # Start from the candle so far; trades then move it. Trades that
+                    # happen while the candle is fetched may be missed or counted twice.
+                    builder = await self._current_bar(instrument, timeframe)
+                    if builder.bar:
+                        yield builder.bar
+                    async for raw in ws:
+                        message = json.loads(raw)
+                        kind = message.get("type")
+                        if kind == "error":
+                            reason = message.get("reason") or message.get("message", "")
+                            if "not a valid product" in reason:
+                                raise UnknownSymbol(f"Coinbase has no product {product}.")
+                            raise ProviderUnavailable(f"Coinbase feed error: {reason}")
+                        if kind != "match" or message.get("product_id") != product:
+                            continue  # "last_match" is a trade from before the candle
+                        failures = 0
+                        bar = builder.trade(
+                            _epoch(message["time"]),
+                            float(message["price"]),
+                            float(message["size"]),
+                        )
+                        if bar:
+                            yield bar
+            except (OSError, websockets.WebSocketException):
+                pass  # dropped or refused; reconnect below
+            failures += 1
+            if failures >= RECONNECTS:
+                raise ProviderUnavailable("Coinbase live feed is unreachable.")
+            await asyncio.sleep(self._retry_delay * 2 ** (failures - 1))
+
+    async def _current_bar(self, instrument: Instrument, timeframe: Timeframe) -> "BarBuilder":
+        now = int(time.time())
+        start = now - now % timeframe.seconds
+        bars = await self.get_bars(instrument, timeframe, start, start + timeframe.seconds)
+        return BarBuilder(timeframe.seconds, bars[-1] if bars else None)
 
     # --- HTTP --------------------------------------------------------------
 
@@ -177,6 +238,37 @@ class CoinbaseProvider:
             else:
                 raise ProviderUnavailable(f"Coinbase rejected the request (HTTP {status}).")
         raise error
+
+
+class BarBuilder:
+    """The current bar, moved by trades. A trade in a later bucket starts a new bar."""
+
+    def __init__(self, step: int, bar: Bar | None = None):
+        self.step = step
+        self.bar = bar
+
+    def trade(self, t: float, price: float, size: float) -> Bar | None:
+        """Apply one trade; returns the changed bar, or None for a trade from an older bar."""
+        start = int(t) - int(t) % self.step
+        bar = self.bar
+        if bar is None or start > bar.time:
+            self.bar = Bar(time=start, open=price, high=price, low=price, close=price, volume=size)
+        elif start == bar.time:
+            self.bar = bar.model_copy(
+                update={
+                    "high": max(bar.high, price),
+                    "low": min(bar.low, price),
+                    "close": price,
+                    "volume": bar.volume + size,
+                }
+            )
+        else:
+            return None
+        return self.bar
+
+
+def _epoch(iso: str) -> float:
+    return datetime.fromisoformat(iso).timestamp()
 
 
 def _decimals(increment: str) -> int:

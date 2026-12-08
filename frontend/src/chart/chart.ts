@@ -13,6 +13,7 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { fetchBars, type AssetClass, type Bar, type Instrument, type Timeframe } from '../api/client';
+import { LiveFeed, mergeBar, type LiveMode } from './live';
 import { formatCrosshair, formatTick, type TickKind } from './time';
 
 const LOAD_MORE_WHEN_BARS_LEFT = 150; // fetch older bars when this few remain off-screen
@@ -51,6 +52,9 @@ export class Chart {
   readonly candles: ISeriesApi<'Candlestick'>;
   /** Called whenever the bars change: a new symbol or timeframe, or older history arriving. */
   onData?: (data: ChartData) => void;
+  /** Called when live updates connect, run, or fall back to polling. */
+  onLive?: (mode: LiveMode, detail?: string) => void;
+  private live?: LiveFeed;
   private instrument?: Instrument;
   private minBars = DEFAULT_BARS;
   private leadBars = 0;
@@ -124,6 +128,7 @@ export class Chart {
       priceFormat: { type: 'price', precision, minMove: 10 ** -precision },
     });
     this.instrument = response.instrument;
+    this.startLive();
     // A price scale dragged by hand on the last chart would not fit this one.
     this.api.priceScale('right').applyOptions({ autoScale: true });
     this.publish();
@@ -159,8 +164,32 @@ export class Chart {
     });
   }
 
+  private startLive(): void {
+    this.live?.stop();
+    if (!this.current) return;
+    const generation = this.generation;
+    this.live = new LiveFeed(
+      this.current,
+      () => this.bars.at(-1)?.time,
+      (bar) => {
+        if (generation !== this.generation) return;
+        const merge = mergeBar(this.bars, bar);
+        if (merge === 'ignore') return;
+        // A new bar scrolls the chart along when its right edge is in view.
+        this.candles.update(toCandle(bar), merge === 'history');
+        this.emit();
+      },
+      (mode, detail) => this.onLive?.(mode, detail),
+    );
+  }
+
   private publish(): void {
     this.candles.setData(this.bars.map(toCandle));
+    this.emit();
+  }
+
+  /** Tell the layers (indicators, drawings) the bars changed. */
+  private emit(): void {
     if (this.current && this.instrument) {
       this.onData?.({
         assetClass: this.current.assetClass,

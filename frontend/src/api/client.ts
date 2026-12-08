@@ -134,3 +134,40 @@ export function fetchVolumeProfile(
     value_area: valueArea,
   });
 }
+
+type StreamMessage =
+  | { type: 'bar'; bar: Bar }
+  | { type: 'error'; error: { code: string; message: string } };
+
+/**
+ * Open the live stream: `onBar` gets the current bar each time it changes. `onEnd` is
+ * called once if the stream fails or closes, never after the returned close function.
+ */
+export function openStream(
+  assetClass: AssetClass,
+  symbol: string,
+  timeframe: Timeframe,
+  onBar: (bar: Bar) => void,
+  onEnd: (error: ApiError) => void,
+): () => void {
+  const query = new URLSearchParams({ asset_class: assetClass, symbol, timeframe });
+  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+  const socket = new WebSocket(`${scheme}://${location.host}/api/stream?${query}`);
+  let ended = false;
+  const end = (error: ApiError): void => {
+    if (ended) return;
+    ended = true;
+    onEnd(error);
+  };
+  socket.onmessage = (event: MessageEvent<string>) => {
+    if (ended) return;
+    const message = JSON.parse(event.data) as StreamMessage;
+    if (message.type === 'bar') onBar(message.bar);
+    else end(new ApiError(message.error.code, message.error.message));
+  };
+  socket.onclose = () => end(new ApiError('offline', 'The live stream closed.'));
+  return () => {
+    ended = true;
+    socket.close();
+  };
+}

@@ -6,9 +6,9 @@ drag-to-draw fixed range volume profile.
 
 ![BTC/USD daily chart in demo mode, with made-up prices](docs/screenshot.png)
 
-**Status: milestone 4 of 10.** The chart, symbol search, seven timeframes, the
-log scale, history scrolling, three indicators, three drawing tools and the
-fixed range volume profile work on Coinbase data. Live updates and the other
+**Status: milestone 5 of 10.** The chart, symbol search, seven timeframes, the
+log scale, history scrolling, three indicators, three drawing tools, the fixed
+range volume profile and live updates work on Coinbase data. The other
 providers are not built yet. The full plan is in [PLAN.md](PLAN.md).
 
 ## Quick start (no keys needed)
@@ -102,6 +102,20 @@ evenly across its low-to-high span. The numbers will not match another
 platform's exactly: they depend on the bar size, the row count and the data
 source.
 
+## Live updates
+
+The last candle and the indicator lines move as trades happen, and a new candle
+starts at each timeframe boundary. The toolbar shows **● Live** while the stream
+runs.
+
+- If the stream fails, the chart refreshes the last bars every 5 seconds instead
+  and shows **● Polling**; hover it for the reason. It tries the stream again
+  every minute.
+- Several browser tabs on the same symbol and timeframe share one upstream
+  connection.
+- A volume profile is computed when it is drawn and does not follow live trades.
+  Drag an edge to refresh it.
+
 ## How it is put together
 
 ```
@@ -161,7 +175,12 @@ Where a provider's real behaviour differs from PLAN.md, or limits what the app s
 - At most 300 candles per request and 10 requests per second, so the first load
   of a long range takes a few seconds (1w is about 15 requests). Closed bars are
   then kept in memory until the backend restarts.
-- Live updates are not built yet (milestone 5). Reload to refresh the last candle.
+- Live bars are built from the public WebSocket feed's `matches` channel (one
+  message per trade), starting from the current REST candle. Trades in the
+  moment between the two can be missed or counted twice, so the live candle's
+  volume can differ slightly from the candle after a reload.
+- A new candle appears with the first trade after the boundary, as in the REST
+  data, where intervals with no trades are missing.
 
 ### Time display
 
