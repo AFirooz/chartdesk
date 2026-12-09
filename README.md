@@ -8,9 +8,8 @@ drag-to-draw fixed range volume profile.
 
 **Status: milestone 6 of 10.** The chart, symbol search, seven timeframes, the
 log scale, history scrolling, three indicators, three drawing tools, the fixed
-range volume profile and live updates work on Coinbase data. The Alpaca
-provider for stocks is built but untested against the live API. OANDA, Schwab
-and FOREX.com are not built yet. The full plan is in [PLAN.md](PLAN.md).
+range volume profile and live updates work on Coinbase (crypto) and Alpaca
+(stocks) data. OANDA, Schwab and FOREX.com are not built yet. The full plan is in [PLAN.md](PLAN.md).
 
 ## Quick start (no keys needed)
 
@@ -150,7 +149,7 @@ no login of its own, so do not expose it to a network.
 | Provider | Asset class | Needs | State |
 | --- | --- | --- | --- |
 | Coinbase | Crypto | Nothing | Working |
-| Alpaca | Stocks and ETFs | API key ID and secret (free plan is enough) | Built; untested against the live API |
+| Alpaca | Stocks and ETFs | API key ID and secret (free plan is enough) | Working |
 | OANDA | FX | Demo account token | Not built yet (milestone 7) |
 | Schwab | Stocks and ETFs | OAuth app key and secret | Not built yet (milestone 8) |
 | FOREX.com | FX | Username, password, AppKey | Not built yet (milestone 9) |
@@ -199,17 +198,15 @@ Where a provider's real behaviour differs from PLAN.md, or limits what the app s
 
 ### Alpaca
 
-Untested against the live API: built from Alpaca's documentation and tested
-against made-up responses.
-
 - **History is SIP** (every US exchange), split-adjusted, not dividend-adjusted.
   The free plan only serves SIP data older than 15 minutes, so the newest bar and
   the last 15 minutes come from IEX, a single exchange with a small share of
   volume. That stretch shows too little volume until it is 15 minutes old;
   reload to fill it from SIP.
 - **Live updates are IEX trades**, so the live candle's volume is understated in
-  the same way. The free plan allows one live connection, shared by every chart
-  in the app; a second app streaming with the same keys takes it over.
+  the same way, and it moves only every few seconds even on AAPL. The free plan
+  allows one live connection, shared by every chart in the app; while another
+  app streams with the same keys, the chart falls back to polling.
 - Daily bars are shown on their New York date. Today's daily candle is built
   from minute bars, so it includes pre-market and after-hours trades until the
   day is over; Alpaca's own daily bar counts those in volume only.
@@ -217,8 +214,7 @@ against made-up responses.
   the session open. Weekly bars start on Monday.
 - Bars include pre-market and after-hours trading. There is no regular-hours
   toggle yet.
-- The free plan allows 200 requests a minute. Long ranges of 1m bars page at
-  10,000 bars per request.
+- The free plan allows 200 requests a minute. History goes back to January 2016.
 
 ### Time display
 

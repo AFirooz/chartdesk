@@ -15,6 +15,30 @@ NY = ZoneInfo("America/New_York")
 STEPS = {"1Min": 60, "5Min": 300, "15Min": 900, "1Hour": 3600}
 ASSETS = [
     {
+        "id": "5",
+        "class": "us_equity",
+        "exchange": "NYSE",
+        "symbol": "BRK.B",
+        "name": "Berkshire Hathaway Inc. Class B",
+        "status": "active",
+        "tradable": True,
+        "marginable": True,
+        "shortable": True,
+        "fractionable": True,
+    },
+    {
+        "id": "6",
+        "class": "us_equity",
+        "exchange": "NASDAQ",
+        "symbol": "BRKC",
+        "name": "Made-up Brick Co",
+        "status": "active",
+        "tradable": True,
+        "marginable": True,
+        "shortable": True,
+        "fractionable": True,
+    },
+    {
         "id": "1",
         "class": "us_equity",
         "exchange": "NASDAQ",
@@ -102,27 +126,21 @@ def build(
         if scenario == "network":
             raise httpx.ConnectError("made-up network failure")
         if scenario in ERROR_STATUS:
-            return httpx.Response(ERROR_STATUS[scenario], json={"message": scenario})
+            return httpx.Response(ERROR_STATUS[scenario], text="<html>made-up error page</html>")
         url = request.url
         if url.path == "/v2/assets":
             if scenario == "live_keys" and url.host.startswith("paper-api"):
                 return httpx.Response(401, json={"message": "unauthorized."})
             return httpx.Response(200, json=ASSETS)
         symbol = url.path.split("/")[3]
-        if symbol not in {a["symbol"] for a in ASSETS}:
-            return httpx.Response(
-                400, json={"code": 42210000, "message": f"invalid symbol: {symbol}"}
-            )
+        if symbol not in {a["symbol"] for a in ASSETS}:  # checked live: 200, no bars
+            return httpx.Response(200, json={"bars": [], "symbol": symbol, "next_page_token": None})
         p = url.params
         start = datetime.fromisoformat(p["start"]).timestamp()
         end = datetime.fromisoformat(p["end"]).timestamp()
         if p["feed"] == "sip" and end > clock() - 15 * 60:
-            return httpx.Response(
-                403,
-                json={
-                    "code": 42210000,
-                    "message": "subscription does not permit querying recent SIP data",
-                },
+            return httpx.Response(  # checked live
+                403, json={"message": "subscription does not permit querying recent SIP data"}
             )
         volume = 100 if p["feed"] == "sip" else 1
         times = _times(p["timeframe"], start, end)
@@ -158,8 +176,8 @@ def build(
         "made-up-secret",
         client,
         clock=clock,
-        min_interval=0,
+        requests_per_minute=10_000,
         retry_delay=0,
-        **options,
+        **({"stream_linger": 0} | options),
     )
     return provider, requests

@@ -30,6 +30,10 @@ def stock(symbol: str = "AAPL") -> Instrument:
     )
 
 
+def bar_requests(requests):
+    return [r for r in requests if r.url.path.endswith("/bars")]
+
+
 def utc(*args) -> int:
     return int(datetime(*args, tzinfo=UTC).timestamp())
 
@@ -44,7 +48,7 @@ async def test_daily_bars_carry_their_new_york_date_at_utc_midnight():
     provider, requests = alpaca_mock.build(now=NOW)
     bars = await provider.get_bars(stock(), Timeframe.D1, utc(2024, 1, 2), utc(2024, 1, 5))
     assert [b.time for b in bars] == [utc(2024, 1, 2), utc(2024, 1, 3), utc(2024, 1, 4)]
-    params = requests[0].url.params
+    params = bar_requests(requests)[0].url.params
     assert params["start"] == "2024-01-02T05:00:00Z"  # New York midnight (EST)
     assert params["timeframe"] == "1Day"
     assert params["adjustment"] == "split"
@@ -59,7 +63,7 @@ async def test_recent_bars_stitch_sip_minutes_then_iex_minutes():
     # 17:00 and 18:00 UTC are final on SIP. The 19:00 bar holds the cut-off (19:44):
     # 44 SIP minutes and 16 IEX minutes. The 20:00 bar has one IEX minute so far.
     assert [b.volume for b in bars] == [100, 100, 44 * 100 + 16, 1]
-    for request in requests:
+    for request in bar_requests(requests):
         if request.url.params["feed"] == "sip":
             end = datetime.fromisoformat(request.url.params["end"]).timestamp()
             assert end <= NOW - 15 * 60
@@ -80,6 +84,7 @@ async def test_search_ranks_symbol_then_prefix_then_name():
     assert [i.symbol for i in await provider.search("AAPL", AssetClass.EQUITY)][0] == "AAPL"
     assert [i.symbol for i in await provider.search("apple", AssetClass.EQUITY)] == ["AAPL"]
     assert [i.symbol for i in await provider.search("pine", AssetClass.EQUITY)] == ["PINE"]
+    assert [i.symbol for i in await provider.search("brk", AssetClass.EQUITY)] == ["BRK.B", "BRKC"]
     assert requests[0].url.host == "paper-api.alpaca.markets"
     assert len(requests) == 1  # the asset list is cached
 
@@ -110,18 +115,20 @@ def test_missing_keys_mean_not_configured(monkeypatch):
 class FakeStream:
     """Alpaca's stream: the test pushes server messages; sent messages are recorded."""
 
-    def __init__(self):
+    def __init__(self, busy: int = 0):
         self.connections: list[FakeConnection] = []
+        self.busy = busy  # this many first connections are refused with 406
 
     def __call__(self, url: str):
         assert url == "wss://stream.data.alpaca.markets/v2/iex"
-        connection = FakeConnection()
+        connection = FakeConnection(busy=len(self.connections) < self.busy)
         self.connections.append(connection)
         return connection
 
 
 class FakeConnection:
-    def __init__(self):
+    def __init__(self, busy: bool = False):
+        self.busy = busy
         self.inbox: asyncio.Queue = asyncio.Queue()
         self.sent: list[dict] = []
         self.closed = False
@@ -137,7 +144,9 @@ class FakeConnection:
     async def send(self, message: str):
         data = json.loads(message)
         self.sent.append(data)
-        if data["action"] == "auth":
+        if data["action"] == "auth" and self.busy:
+            self.inbox.put_nowait([{"T": "error", "code": 406, "msg": "connection limit exceeded"}])
+        elif data["action"] == "auth":
             self.inbox.put_nowait([{"T": "success", "msg": "authenticated"}])
 
     async def __aiter__(self):
@@ -214,7 +223,7 @@ async def test_symbols_share_one_connection():
 
 @pytest.mark.parametrize(
     ("code", "error"),
-    [(402, ProviderAuthError), (406, ProviderUnavailable), (500, ProviderUnavailable)],
+    [(402, ProviderAuthError), (409, ProviderAuthError), (500, ProviderUnavailable)],
 )
 async def test_stream_errors(code, error):
     feed = FakeStream()
@@ -225,3 +234,39 @@ async def test_stream_errors(code, error):
     feed.connections[0].inbox.put_nowait([{"T": "error", "code": code, "msg": "made up"}])
     with pytest.raises(error):
         await anext(stream)
+
+
+async def test_connection_limit_is_retried_then_reported():
+    # 406 is often our own previous connection still closing, so it is retried.
+    feed = FakeStream(busy=1)
+    provider, _ = alpaca_mock.build(now=NOW, connect=feed)
+    stream = provider.stream_bars(stock(), Timeframe.M1)
+    await anext(stream)
+    await settle()
+    assert len(feed.connections) == 2
+    assert {"action": "subscribe", "trades": ["AAPL"]} in feed.connections[1].sent
+    await stream.aclose()
+
+    feed = FakeStream(busy=99)
+    provider, _ = alpaca_mock.build(now=NOW, connect=feed)
+    stream = provider.stream_bars(stock(), Timeframe.M1)
+    await anext(stream)
+    with pytest.raises(ProviderUnavailable, match="one live connection"):
+        await asyncio.wait_for(anext(stream), 2)
+    assert len(feed.connections) == 4
+
+
+async def test_connection_stays_open_briefly_for_the_next_symbol():
+    feed = FakeStream()
+    provider, _ = alpaca_mock.build(now=NOW, connect=feed, stream_linger=60)
+    first = provider.stream_bars(stock("AAPL"), Timeframe.M1)
+    await anext(first)
+    await settle()
+    await first.aclose()
+    await settle()
+    second = provider.stream_bars(stock("SPY"), Timeframe.M1)
+    await anext(second)
+    await settle()
+    assert len(feed.connections) == 1 and not feed.connections[0].closed
+    assert feed.connections[0].sent[-1] == {"action": "subscribe", "trades": ["SPY"]}
+    await second.aclose()

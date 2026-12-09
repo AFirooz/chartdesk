@@ -12,11 +12,13 @@ built from minute bars: SIP up to the cut-off, IEX (one exchange) after it. Volu
 that last stretch is understated. Live updates are IEX trades over one shared
 WebSocket, because the free plan allows a single connection.
 
-UNTESTED AGAINST THE LIVE API: written from the docs, tested against made-up fixtures.
+Checked against the live API with free-plan paper keys on 2026-12-08; see PLAN.md.
 """
 
 import asyncio
 import calendar
+import collections
+import contextlib
 import json
 import os
 import time
@@ -45,11 +47,16 @@ DATA_URL = "https://data.alpaca.markets"
 ASSET_URLS = ("https://paper-api.alpaca.markets", "https://api.alpaca.markets")
 STREAM_URL = "wss://stream.data.alpaca.markets/v2/iex"
 PAGE_SIZE = 10_000  # the bars endpoint's maximum `limit`
-MIN_INTERVAL = 0.31  # free plan: 200 requests a minute
+REQUESTS_PER_MINUTE = 190  # free plan: 200 a minute; a little headroom
+# Alpaca pages intraday bars by the minutes behind them (checked live: a 1Hour page holds
+# about 190 bars), so long ranges are split into chunks fetched side by side. Ten days
+# of 04:00-20:00 trading is under 10,000 minutes: usually one page per chunk.
+CHUNK_SECONDS = 10 * 86_400
 ATTEMPTS = 3
 SIP_DELAY = 16 * 60  # SIP queries must end 15+ minutes ago; one minute of margin
 ASSETS_TTL = 86_400
-RECONNECTS = 3
+RECONNECTS = 4  # connection attempts in a row before the stream gives up
+STREAM_LINGER = 30.0  # seconds the connection stays open after the last symbol leaves
 NY = ZoneInfo("America/New_York")
 TIMEFRAMES = {
     Timeframe.M1: "1Min",
@@ -139,8 +146,9 @@ class AlpacaProvider:
         client: httpx.AsyncClient | None = None,
         connect: Connect = _connect,
         clock: Callable[[], float] = time.time,
-        min_interval: float = MIN_INTERVAL,
+        requests_per_minute: int = REQUESTS_PER_MINUTE,
         retry_delay: float = 0.5,
+        stream_linger: float = STREAM_LINGER,
     ):
         self._key_id = key_id
         self._secret = secret
@@ -150,13 +158,13 @@ class AlpacaProvider:
         self._client.headers.update(headers)
         self._connect = connect
         self._clock = clock
-        self._min_interval = min_interval
+        self._requests_per_minute = requests_per_minute
         self._retry_delay = retry_delay
         self._throttle_lock = asyncio.Lock()
-        self._next_slot = 0.0
+        self._sent: collections.deque[float] = collections.deque()  # request times, last 60 s
         self._instruments: dict[str, Instrument] = {}
         self._instruments_at = 0.0
-        self._feed = _TradeFeed(self)
+        self._feed = _TradeFeed(self, stream_linger)
 
     @classmethod
     def from_env(cls) -> "AlpacaProvider":
@@ -179,12 +187,14 @@ class AlpacaProvider:
             name = inst.name.upper()
             if inst.symbol == q:
                 return 0
-            if inst.symbol.startswith(q):
+            if inst.symbol.split(".")[0] == q:  # share classes: "BRK" finds BRK.A, BRK.B
                 return 1
-            if any(word.startswith(q) for word in name.split()):
+            if inst.symbol.startswith(q):
                 return 2
-            if q in name:
+            if any(word.startswith(q) for word in name.split()):
                 return 3
+            if q in name:
+                return 4
             return None
 
         instruments = await self._load_instruments()
@@ -201,6 +211,9 @@ class AlpacaProvider:
         if start >= end:
             return []
         symbol = instrument.symbol
+        if symbol not in await self._load_instruments():
+            # Alpaca answers an unknown symbol with an empty list, not an error.
+            raise UnknownSymbol(f"Alpaca has no symbol {symbol}.")
         sip_end = (now - SIP_DELAY) // 60 * 60
         boundary = _bucket(sip_end, timeframe)  # bars from here on are not final on SIP
         out: list[Bar] = []
@@ -246,6 +259,25 @@ class AlpacaProvider:
         lo, hi = _real(start, timeframe), _real(end, timeframe)
         if lo >= hi:
             return []
+        if timeframe is Timeframe.D1:
+            return await self._pages(symbol, timeframe, feed, lo, hi, start, end)
+        chunks = [(a, min(a + CHUNK_SECONDS, hi)) for a in range(lo, hi, CHUNK_SECONDS)]
+        parts = await asyncio.gather(
+            *(self._pages(symbol, timeframe, feed, a, b, start, end) for a, b in chunks)
+        )
+        return [bar for part in parts for bar in part]
+
+    async def _pages(
+        self,
+        symbol: str,
+        timeframe: Timeframe,
+        feed: str,
+        lo: int,
+        hi: int,
+        start: int,
+        end: int,
+    ) -> list[Bar]:
+        """One request range [lo, hi) of real time, following page tokens."""
         params: dict[str, Any] = {
             "timeframe": TIMEFRAMES[timeframe],
             "start": _iso(lo),
@@ -309,12 +341,15 @@ class AlpacaProvider:
         return self._instruments
 
     async def _throttle(self) -> None:
+        """At most `requests_per_minute` in any 60 seconds; bursts are fine."""
         async with self._throttle_lock:
             loop = asyncio.get_running_loop()
-            wait = self._next_slot - loop.time()
-            if wait > 0:
-                await asyncio.sleep(wait)
-            self._next_slot = loop.time() + self._min_interval
+            while self._sent and self._sent[0] <= loop.time() - 60:
+                self._sent.popleft()
+            if len(self._sent) >= self._requests_per_minute:
+                await asyncio.sleep(self._sent[0] + 60 - loop.time())
+                self._sent.popleft()
+            self._sent.append(loop.time())
 
     async def _get(self, url: str, params: dict, symbol: str = "") -> Any:
         error: Exception = ProviderUnavailable("Alpaca request failed.")
@@ -358,19 +393,26 @@ Trade = tuple[float, float, float]  # time, price, size
 
 
 class _TradeFeed:
-    """IEX trades for every streamed symbol over one WebSocket, opened while any
-    symbol is subscribed. The free plan allows only one connection."""
+    """IEX trades for every streamed symbol over one WebSocket. The free plan allows a
+    single connection, so it is shared, and kept open for a while after the last symbol
+    leaves: switching symbol or timeframe then reuses it instead of racing a new
+    connection against the old one's close (Alpaca answers that with 406)."""
 
-    def __init__(self, provider: AlpacaProvider):
+    def __init__(self, provider: AlpacaProvider, linger: float):
         self._provider = provider
+        self._linger = linger
         self._queues: dict[str, set[asyncio.Queue]] = {}
         self._task: asyncio.Task | None = None
+        self._closer: asyncio.Task | None = None
         self._ws: Any = None  # set while connected and authenticated
 
     def join(self, symbol: str) -> asyncio.Queue:
         queue: asyncio.Queue[Trade | ProviderError] = asyncio.Queue()
         new = symbol not in self._queues
         self._queues.setdefault(symbol, set()).add(queue)
+        if self._closer:
+            self._closer.cancel()
+            self._closer = None
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._run())
         elif new:
@@ -385,15 +427,20 @@ class _TradeFeed:
         if queues:
             return
         del self._queues[symbol]
+        self._send({"action": "unsubscribe", "trades": [symbol]})
+        if not self._queues and self._task and not self._closer:
+            self._closer = asyncio.create_task(self._close_later())
+
+    async def _close_later(self) -> None:
+        await asyncio.sleep(self._linger)
+        self._closer = None
         if not self._queues and self._task:
             self._task.cancel()  # frees the plan's single connection
             self._task = None
-        else:
-            self._send({"action": "unsubscribe", "trades": [symbol]})
 
     def _send(self, message: dict) -> None:
         if self._ws is not None:  # otherwise the connection subscribes once it is up
-            asyncio.create_task(self._ws.send(json.dumps(message)))
+            asyncio.create_task(_quietly(self._ws.send(json.dumps(message))))
 
     def _fail(self, error: ProviderError) -> None:
         for queues in self._queues.values():
@@ -404,6 +451,7 @@ class _TradeFeed:
     async def _run(self) -> None:
         provider = self._provider
         failures = 0
+        error: ProviderError = ProviderUnavailable("Alpaca live feed is unreachable.")
         while self._queues:
             try:
                 async with provider._connect(STREAM_URL) as ws:
@@ -413,20 +461,21 @@ class _TradeFeed:
                         for message in json.loads(raw):
                             kind = message.get("T")
                             if kind == "error":
-                                make = STREAM_ERRORS.get(message.get("code", 0))
+                                code = message.get("code", 0)
+                                make = STREAM_ERRORS.get(code)
                                 msg = message.get("msg", "")
-                                raise (
+                                error = (
                                     make(msg)
                                     if make
                                     else ProviderUnavailable(f"Alpaca feed error: {msg}")
                                 )
+                                if code == 406:  # often our own previous connection closing
+                                    raise _Retry
+                                raise error
                             if kind == "success" and message.get("msg") == "authenticated":
                                 self._ws = ws
-                                await ws.send(
-                                    json.dumps(
-                                        {"action": "subscribe", "trades": list(self._queues)}
-                                    )
-                                )
+                                subscribe = {"action": "subscribe", "trades": list(self._queues)}
+                                await ws.send(json.dumps(subscribe))
                             elif kind == "t":
                                 failures = 0
                                 trade = (parse_time(message["t"]), message["p"], message["s"])
@@ -435,12 +484,23 @@ class _TradeFeed:
             except ProviderError as exc:
                 self._fail(exc)
                 return
-            except (OSError, websockets.WebSocketException):
-                pass  # dropped or refused; reconnect below
+            except (_Retry, OSError, websockets.WebSocketException):
+                pass  # dropped, refused or busy; reconnect below
             finally:
                 self._ws = None
             failures += 1
             if failures >= RECONNECTS:
-                self._fail(ProviderUnavailable("Alpaca live feed is unreachable."))
+                self._fail(error)
                 return
             await asyncio.sleep(provider._retry_delay * 2 ** (failures - 1))
+
+
+async def _quietly(send: Any) -> None:
+    """A subscribe or unsubscribe on a connection that may be closing. If it fails, the
+    connection's own loop sees the drop and reconnects."""
+    with contextlib.suppress(Exception):
+        await send
+
+
+class _Retry(Exception):
+    """A connection failure worth retrying."""
