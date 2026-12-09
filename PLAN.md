@@ -61,6 +61,8 @@ Version 1 is one chart in a desktop browser with three indicators, three drawing
 - Multi-chart layouts, alerts, a plugin system, a scripting language
 - Aggregated crypto volume across exchanges (planned later; see Milestones)
 
+**Added by the owner on 2026-12-08** (see "Owner's additions"): drawing editing and styles, a symbol list panel with per-symbol indicators, notes per symbol, and saving all analyses to disk. Saving analyses is a file of the owner's own work, not a market-data cache, so the "no database or disk cache" rule above still holds for bars.
+
 ## Architecture
 
 The product never knows which provider its data comes from; it knows only the asset class.
@@ -493,7 +495,73 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 **Pause for the owner's review** after milestones 1, 4 and 6. Otherwise continue to the next milestone.
 
+**Paused after milestone 6 (owner, 2026-12-08).** Build F1 to F5 under "Owner's additions" first, in that order, with a pause for the owner's review after each one. Milestones 7 to 10 resume after F5 or when the owner says so.
+
 **When credentials are missing,** build the provider against made-up fixtures, mark it "untested against the live API" in the README, and move on.
+
+## Owner's additions (2026-12-08)
+
+Five features the owner asked for after milestone 6. They come before milestones 7 to 10, in the order below. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+
+### F1. Log scale: audit and make it correct
+
+The owner: "the log scale doesn't work well with the indicators and drawings. In TradingView it felt different. I just need it to be correct." Nothing specific is known to be wrong yet, so this starts as an audit.
+
+- **Get a reference first.** Ask the owner for one TradingView screenshot in log scale (BTC/USD 1d with SMMA 200 low, LSMA 200 close, one trend line and one volume profile), and take the same view in this app. List every visible difference before changing code.
+- **What to check, each against TradingView:**
+  - Indicator lines: values are computed in price space and plotted through the price scale; they must sit on the same prices as TradingView's in both modes.
+  - Ichimoku cloud: the fill between the spans, in log mode.
+  - Autoscale: which series count toward the visible price range (candles only, or indicator lines too) and what happens to the range on the toggle.
+  - Trend lines: TradingView draws a trend line straight on screen in whichever mode is active, through the same two anchors, so toggling changes the prices it passes through. Confirm that, and that hit-testing and handles follow it.
+  - Boxes and horizontal lines: corners and price stay on their prices.
+  - Volume profile: whether rows are equal in price (thinner at the top in log mode) or equal on screen, and which TradingView does.
+  - Labels: price-axis labels for horizontal lines, the crosshair price.
+- **Done when:** the side-by-side comparison shows no unexplained difference, every fix has a test where the logic is testable (coordinate conversion, hit-testing), and README states the log-scale behaviour of each drawing.
+
+### F2. Editable drawings
+
+Today a drawing can be selected, adjusted by its handles and deleted; nothing else. Add, for every drawing type unless noted:
+
+| Feature | Detail |
+| --- | --- |
+| Move as a whole | Drag the body (not a handle) to move the drawing, keeping its shape: both anchors shift by the same number of bars and the same price change (the same ratio for a drawing linked to the log scale). |
+| Style | Colour, line width and line style (solid, dashed, dotted), like the indicator lines. Boxes also get a fill colour and opacity. The volume profile keeps its own colours but gets the same dialog for rows and value area. |
+| Hide / show | A hidden drawing is not drawn and cannot be clicked, so it is reached from the drawing list below. |
+| Lock | A locked drawing can be selected and its settings opened, but not moved, resized or deleted until unlocked. Shown by a small lock on the selected drawing. |
+| Extend | Trend lines extend left, right or both (ray and infinite line). Horizontal lines already span the chart; also allow a horizontal ray from its anchor time. |
+| Scale link | Each drawing chooses "follow chart" (default, TradingView's behaviour: straight on screen in either mode), "log" or "linear". A drawing linked to log is straight in log space, so in linear mode a trend line is drawn as a curve through the same anchors, and the reverse for one linked to linear. Extensions are computed in the linked space. |
+
+- **How to reach it:** selecting a drawing shows a small floating bar near it (colour, width, style, extend, lock, hide, settings, delete, as on TradingView); double-click opens the full settings dialog. New drawings take the last style used for that tool.
+- **Drawing list:** the right panel (F3) lists the current symbol's drawings with show/hide, lock and delete, so hidden drawings can be found again.
+- **Storage:** each drawing gains `style`, `hidden`, `locked`, `extend` and `scale`. Drawings saved before F2 load with defaults.
+- **Done when:** each row of the table works on all drawing types it applies to; move, extend and the scale link have unit tests of their geometry; everything survives reload, zoom, timeframe changes and the log toggle.
+
+### F3. Symbol list panel, with per-symbol indicators
+
+- **Panel:** a collapsible panel on the right edge, open or closed state remembered. It holds one list of symbols (asset class and symbol), in the owner's order.
+- **List actions:** add the current symbol with one click, add by search, remove, reorder by dragging, click a row to load it. A symbol from a disabled asset class stays in the list, greyed out.
+- **Per symbol:** each symbol keeps its own drawings (as today) and its own indicator set with settings (today indicators are global). It also remembers its last timeframe.
+- **New symbols:** a symbol with no saved indicators starts from a default indicator set, which the owner saves from any chart ("Save as default"). Until one is saved, the default is empty.
+- **Not included:** live prices or daily change in the list rows. That needs quotes for every listed symbol and would hit Alpaca's 30-symbol stream limit; ask before adding it.
+- **Done when:** a list of symbols across asset classes loads each one with its own drawings, indicators and timeframe, and survives reload.
+
+### F4. Notes per symbol
+
+- A notes area in the right panel for the current symbol: plain text, saved as you type, with the time of the last edit. A symbol with notes shows a small mark in the list.
+- Notes are per symbol, not per timeframe or per drawing.
+- **Done when:** notes save and come back after reload and after switching symbols.
+
+### F5. Keep all analyses between runs
+
+- **Today:** drawings, indicator settings and the last view live in the browser's `localStorage`. That already survives stopping and starting the server, but it is tied to one browser and one address (port 5173 and 5174 are separate stores), and clearing browser data deletes it.
+- **Change:** the backend stores everything in one JSON file, `data/workspace.json` by default (`data/` is already in `.gitignore`; it holds the owner's own analyses, never market data or secrets). The frontend reads it at start and saves changes after a short pause.
+  - Endpoints: `GET /api/workspace` and `PUT /api/workspace`, or one entry per symbol if the file grows; decide when building.
+  - The file has a `version` number for future changes to its shape.
+  - Writes are atomic (write a temporary file, then rename), and the previous version is kept as `workspace.json.bak`.
+  - On first run, anything already in `localStorage` is moved into the file.
+  - Export and import buttons download and upload the whole file, for backups and moving machines.
+- **Two tabs:** the last save wins. Say so in the README; do not build merging.
+- **Done when:** stopping the server, restarting it and opening the app in a different browser shows the same symbol list, drawings, indicators and notes; README says where the file is and how to back it up.
 
 ## Testing
 
@@ -543,3 +611,5 @@ Nothing below blocks milestones 0 to 5 except the first item.
 - [ ] FOREX.com: ask support for REST API access on a demo login and an AppKey (needed for milestone 9)
 - [ ] Confirm indicator defaults: LSMA 25, SMMA 7, Ichimoku 9 / 26 / 52 / 26, and preferred colours. The owner's notes use SMMA 200 on `low` (green) and LSMA 200 on `close` (purple); say if those should be the defaults instead.
 - [ ] Confirm that showing extended-hours stock bars is acceptable in version 1
+- [ ] F1: a TradingView screenshot in log scale of BTC/USD 1d with SMMA 200 low, LSMA 200 close, one trend line and one volume profile, plus a sentence on what looked wrong
+- [ ] F5: confirm the storage choice: one JSON file under `data/`, no database
