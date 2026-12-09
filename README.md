@@ -102,6 +102,22 @@ evenly across its low-to-high span. The numbers will not match another
 platform's exactly: they depend on the bar size, the row count and the data
 source.
 
+## Log scale
+
+The **log** button switches the price axis between linear and logarithmic.
+Everything is placed through the same scale, so nothing moves off its price:
+
+- Indicator values are computed from prices, never from logs, and are the same
+  numbers in both modes.
+- A trend line is straight on screen in whichever mode is active, between the
+  same two anchors. A line that touches a series of lows in log mode will
+  therefore not touch them in linear mode, and the reverse.
+- Boxes and horizontal lines keep their prices.
+- Volume profile rows are equal in price, so in log mode they are thinner towards
+  the top.
+- The axis labels in log mode are uneven values (32,500 / 14,500 / 7,000). The
+  chart library picks them; TradingView's are uneven too.
+
 ## Live updates
 
 The last candle and the indicator lines move as trades happen, and a new candle
@@ -215,6 +231,24 @@ Where a provider's real behaviour differs from PLAN.md, or limits what the app s
 - Bars include pre-market and after-hours trading. There is no regular-hours
   toggle yet.
 - The free plan allows 200 requests a minute. History goes back to January 2016.
+
+### Prices are never changed
+
+Bars reach the chart, the indicators and the volume profile exactly as the
+provider sent them. Exchanges occasionally publish an impossible trade, and
+those show too:
+
+- Coinbase's BTC/USD bar for 2017-04-15 has a low of 0.06 between an open and
+  close near 1,175.
+- Alpaca's NVDA daily bar for 2024-06-10, the first day after the 10-for-1
+  split, has a high of 195.95 against a close of 121.79.
+
+No rule can reliably tell a bad print from a real spike, so the app does not
+try. The one thing it does is in the view: when fitting the price axis, it
+ignores a wick more than 10 times beyond both the bar's open and its close, so
+one such bar does not flatten a log chart. The wick is still drawn and runs off
+the edge of the pane. An indicator on lows or a volume profile across such a
+bar uses the price as sent.
 
 ### Time display
 

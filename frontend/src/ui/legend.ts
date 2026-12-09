@@ -1,6 +1,7 @@
 // The list of indicators at the top-left of the chart: name, values under the
 // crosshair, and hide / settings / remove buttons.
 
+import { formatPrice } from '../chart/price';
 import type { IndicatorLayer, LegendValue } from '../indicators/layer';
 import { defOf } from '../indicators/store';
 
@@ -57,7 +58,7 @@ export class Legend {
         ...(values.get(id) ?? []).map(({ color, value }) => {
           const span = document.createElement('span');
           span.style.color = color;
-          span.textContent = value === undefined ? '–' : value.toFixed(this.layer.precision);
+          span.textContent = value === undefined ? '–' : formatPrice(value, this.layer.precision);
           return span;
         }),
       );

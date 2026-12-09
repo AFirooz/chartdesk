@@ -80,6 +80,7 @@ Requests flow from the frontend through the API routes and services to the regis
 5. The volume profile is computed in the backend, because it needs finer bars than the chart shows.
 6. All times are UTC epoch seconds between layers. Convert for display only at the edge of the UI.
 7. No abstraction without a second user. Add a base class, a helper or a setting only when two real callers need it.
+8. Never change a price that comes from a provider (owner's rule, 2026-12-09). Bars reach the chart, the indicators and the volume profile exactly as the provider sent them, bad prints included. No heuristic can reliably tell a bad print from a real spike, and edited prices make every analysis built on them untrustworthy. A bad print may be handled only in the view, for example by leaving it out of the axis fit. Split adjustment, which the provider applies on request, is the one exception.
 
 **Stack**
 
@@ -517,6 +518,13 @@ The owner: "the log scale doesn't work well with the indicators and drawings. In
   - Volume profile: whether rows are equal in price (thinner at the top in log mode) or equal on screen, and which TradingView does.
   - Labels: price-axis labels for horizontal lines, the crosshair price.
 - **Done when:** the side-by-side comparison shows no unexplained difference, every fix has a test where the logic is testable (coordinate conversion, hit-testing), and README states the log-scale behaviour of each drawing.
+- **Audit, 2026-12-09.** Compared this app with TradingView's public COINBASE:BTCUSD chart (anonymous, so axis and candles only; drawings and indicators there need a sign-in).
+  - **Checked** (library source, v5.3.0): Lightweight Charts' log mode is `log10(price + 0.0001)`, a true logarithm for any real price. Indicator lines, the cloud, every drawing and every volume-profile row are placed through that scale, and in the browser the trend-line ends, box corners, horizontal line and clicked points all landed on their prices in both modes.
+  - **Found and fixed in the view: a bad print.** Coinbase's BTC/USD daily bar for 2017-04-15 has a low of 0.06 (open 1,173, close 1,179). TradingView does not show it. Here it stretched the log axis from 0.02 to 8,000,000 and squashed the chart into the top third whenever it was in view. The first fix cut such wicks in the backend; the owner rejected changing prices (design rule 8), so it was removed. Now only the axis fit ignores a wick more than 10 times beyond the bar's open and close (`frontend/src/chart/autoscale.ts`); the wick is still drawn and the data is untouched.
+  - **Known and left as the provider sends it:** Alpaca's NVDA daily bar for 2024-06-10, the first day after the 10-for-1 split, has a high of 195.95 against a close of 121.79; Alpaca's own hourly and minute bars show no such trade. It is 1.6 times the body, under the axis-fit threshold, so it shows as a long wick.
+  - **Found and fixed: number format.** TradingView shows `104,250.00`; this app showed `104250.00`. One formatter now serves the axis, crosshair, legend and line labels.
+  - **Same as TradingView, left alone:** log-mode axis labels are uneven values (TradingView: 72,000 / 34,000 / 24,000 / 17,000; here 70,000 / 32,500 / 14,500). The library chooses tick positions and has no option for it. The last-price label covers the tick label under it in both apps.
+  - **Not verified against TradingView** (needs a signed-in account): (1) that a trend line stays straight on screen with fixed ends when the scale is toggled, which is what this app does; (2) whether volume-profile rows are equal in price, as here (thinner towards the top in log mode), or equal on screen. The owner can settle both with one screenshot each.
 
 ### F2. Editable drawings
 

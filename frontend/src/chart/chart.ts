@@ -6,6 +6,7 @@ import {
   PriceScaleMode,
   TickMarkType,
   createChart,
+  type AutoscaleInfo,
   type CandlestickData,
   type IChartApi,
   type ISeriesApi,
@@ -13,7 +14,9 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { fetchBars, type AssetClass, type Bar, type Instrument, type Timeframe } from '../api/client';
+import { fitWithoutSpikes } from './autoscale';
 import { LiveFeed, mergeBar, type LiveMode } from './live';
+import { formatPrice } from './price';
 import { formatCrosshair, formatTick, type TickKind } from './time';
 
 const LOAD_MORE_WHEN_BARS_LEFT = 150; // fetch older bars when this few remain off-screen
@@ -80,7 +83,7 @@ export class Chart {
       crosshair: { mode: CrosshairMode.Normal },
       // A fixed minimum width, so the chart does not shift sideways when the
       // price labels get shorter or longer as history loads.
-      rightPriceScale: { borderColor: '#2a2e39', minimumWidth: 80 },
+      rightPriceScale: { borderColor: '#2a2e39', minimumWidth: 92 },
       timeScale: {
         borderColor: '#2a2e39',
         timeVisible: true,
@@ -102,6 +105,15 @@ export class Chart {
       wickUpColor: '#26a69a',
       wickDownColor: '#ef5350',
       borderVisible: false,
+      // Fit the axis without bad-print wicks; the bars themselves are never changed.
+      autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
+        const info = original();
+        const range = this.api.timeScale().getVisibleLogicalRange();
+        if (!info?.priceRange || !range) return info;
+        const fit = fitWithoutSpikes(this.bars, Math.floor(range.from), Math.ceil(range.to));
+        if (!fit) return info;
+        return { ...info, priceRange: { minValue: fit.min, maxValue: fit.max } };
+      },
     });
     this.api.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       if (!range) return;
@@ -125,7 +137,11 @@ export class Chart {
     this.dateOnly = timeframe === '1d' || timeframe === '1w';
     const precision = response.instrument.price_precision;
     this.candles.applyOptions({
-      priceFormat: { type: 'price', precision, minMove: 10 ** -precision },
+      priceFormat: {
+        type: 'custom',
+        minMove: 10 ** -precision,
+        formatter: (price: number) => formatPrice(price, precision),
+      },
     });
     this.instrument = response.instrument;
     this.startLive();

@@ -12,6 +12,7 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import type { Bar } from '../api/client';
+import { formatPrice } from '../chart/price';
 import { CloudPrimitive } from './cloud';
 import type { LineStyleName, Point } from './common';
 import {
@@ -171,6 +172,7 @@ export class IndicatorLayer {
     }
 
     drawn.output = def.compute(this.bars, instance.inputs, this.step);
+    const precision = this.precision;
     for (const [key, series] of drawn.lines) {
       const settings = instance.lines[key]!;
       series.applyOptions({
@@ -182,9 +184,9 @@ export class IndicatorLayer {
         lastValueVisible: false,
         crosshairMarkerVisible: false,
         priceFormat: {
-          type: 'price',
-          precision: this.precision,
-          minMove: 10 ** -this.precision,
+          type: 'custom',
+          minMove: 10 ** -precision,
+          formatter: (price: number) => formatPrice(price, precision),
         },
       });
       series.setData(

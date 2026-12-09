@@ -17,6 +17,7 @@ import type {
   Time,
 } from 'lightweight-charts';
 import type { AssetClass, Bar } from '../api/client';
+import { formatPrice } from '../chart/price';
 import { boxTool } from './box';
 import { ProfileCache, createFrvpTool } from './frvp';
 import { COLOR, indexToTime, timeToIndex, type Pixel, type Tool, type View } from './geometry';
@@ -146,7 +147,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       return [
         {
           coordinate: () => y,
-          text: () => drawing.price.toFixed(precision),
+          text: () => formatPrice(drawing.price, precision),
           textColor: () => '#ffffff',
           backColor: () => COLOR,
         },
