@@ -11,6 +11,7 @@ export interface View {
   width: number;
   height: number;
   barWidth: number; // pixels from one bar to the next
+  log: boolean; // the chart's price scale is logarithmic
 }
 
 export interface Pixel {
@@ -33,7 +34,7 @@ export interface Tool<D> {
 }
 
 export const HIT_DISTANCE = 6; // pixels
-export const COLOR = '#00bcd4';
+export const COLOR = '#00bcd4'; // selection handles
 
 /**
  * Index of the bar that contains `time`. Times outside the loaded bars are placed by

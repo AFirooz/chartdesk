@@ -96,6 +96,7 @@ const view: View = {
   width: 200,
   height: 100,
   barWidth: 10,
+  log: false,
 };
 
 describe('tools', () => {
@@ -118,10 +119,21 @@ describe('tools', () => {
 
   it('horizontal line: one price, hit anywhere along it', () => {
     const line = hlineTool.create('1', [{ time: 123, price: 30 }], STEP);
-    expect(line).toEqual({ id: '1', kind: 'hline', price: 30 });
+    expect(line).toEqual({ id: '1', kind: 'hline', price: 30, time: 123 });
     expect(hlineTool.hit(line, view, { x: 7, y: 72 })).toBe(true);
     expect(hlineTool.hit(line, view, { x: 7, y: 80 })).toBe(false);
     expect(hlineTool.moveHandle(line, 0, { time: 0, price: 44 }, STEP).price).toBe(44);
+  });
+
+  it('horizontal ray: starts at its time, handle at the start', () => {
+    const ray = { ...hlineTool.create('1', [{ time: 5 * HOUR, price: 30 }], STEP), extend: 'right' as const };
+    expect(hlineTool.handles(ray, view)).toEqual([{ x: 50, y: 70 }]);
+    expect(hlineTool.hit(ray, view, { x: 120, y: 70 })).toBe(true);
+    expect(hlineTool.hit(ray, view, { x: 20, y: 70 })).toBe(false); // left of the start
+    expect(hlineTool.moveHandle(ray, 0, { time: HOUR, price: 44 }, STEP)).toMatchObject({
+      time: HOUR,
+      price: 44,
+    });
   });
 
   it('box: four corner handles, each moving its own time and price', () => {

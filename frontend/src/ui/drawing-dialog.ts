@@ -1,0 +1,137 @@
+// Full settings for one drawing, opened by double-click or the drawing bar's gear.
+// Changes apply to the chart as they are made.
+
+import { LINE_STYLES } from '../indicators/common';
+import {
+  EXTENDS,
+  LINE_WIDTHS,
+  SCALE_LINKS,
+  type Drawing,
+  type Extend,
+  type ScaleLink,
+} from '../drawings/store';
+import { LINE_STYLE_LABELS, resolveStyle, withStyle } from '../drawings/style';
+import { checkbox, colorInput, integerInput, labelled, modal, section, select } from './controls';
+
+export const KIND_NAMES: Record<Drawing['kind'], string> = {
+  line: 'Trend line',
+  hline: 'Horizontal line',
+  box: 'Box',
+  frvp: 'Volume profile (fixed range)',
+};
+
+export const EXTEND_LABELS: Record<Extend, string> = {
+  none: "Don't extend",
+  left: 'Extend left',
+  right: 'Extend right',
+  both: 'Extend both ways',
+};
+
+export const SCALE_LABELS: Record<ScaleLink, string> = {
+  chart: 'Follow chart',
+  log: 'Straight in log',
+  linear: 'Straight in linear',
+};
+
+export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) => void): void {
+  let drawing = initial;
+  const set = (next: Drawing): void => {
+    drawing = next;
+    onChange(drawing);
+  };
+  const dialog = modal();
+  const heading = document.createElement('h3');
+  heading.textContent = KIND_NAMES[drawing.kind];
+  dialog.append(heading);
+
+  if (drawing.kind !== 'frvp') {
+    const style = resolveStyle(drawing);
+    const part = section('Style');
+    part.append(
+      labelled('Colour', colorInput(style.color, (color) => set(withStyle(drawing, { color })))),
+      labelled(
+        'Width',
+        select(LINE_WIDTHS, style.width, (width) => set(withStyle(drawing, { width })), (w) => `${w} px`),
+      ),
+      labelled(
+        'Line',
+        select(LINE_STYLES, style.line, (line) => set(withStyle(drawing, { line })), (l) => LINE_STYLE_LABELS[l]),
+      ),
+    );
+    if (drawing.kind === 'box') {
+      part.append(
+        labelled('Fill', colorInput(style.fill, (fill) => set(withStyle(drawing, { fill })))),
+        labelled(
+          'Fill opacity (%)',
+          integerInput(Math.round(style.fillOpacity * 100), 0, 100, (percent) =>
+            set(withStyle(drawing, { fillOpacity: percent / 100 })),
+          ),
+        ),
+      );
+    }
+    dialog.append(part);
+  }
+
+  const options = section('Options');
+  if (drawing.kind === 'line') {
+    const line = drawing;
+    options.append(
+      labelled(
+        'Extend',
+        select(EXTENDS, line.extend ?? 'none', (extend) => set({ ...(drawing as typeof line), extend }),
+          (e) => EXTEND_LABELS[e]),
+      ),
+      labelled(
+        'Scale link',
+        select(SCALE_LINKS, line.scale ?? 'chart', (scale) => set({ ...drawing, scale }),
+          (s) => SCALE_LABELS[s]),
+      ),
+    );
+  } else if (drawing.kind === 'hline') {
+    const line = drawing;
+    const price = document.createElement('input');
+    price.type = 'number';
+    price.step = 'any';
+    price.value = String(line.price);
+    price.addEventListener('change', () => {
+      const value = Number(price.value);
+      if (Number.isFinite(value) && price.value !== '') set({ ...(drawing as typeof line), price: value });
+      else price.value = String((drawing as typeof line).price);
+    });
+    options.append(
+      labelled('Price', price),
+      labelled(
+        'Ray to the right',
+        checkbox(line.extend === 'right', (on) => {
+          const current = drawing as typeof line;
+          set({ ...current, extend: on ? 'right' : undefined });
+        }),
+      ),
+    );
+  } else if (drawing.kind === 'frvp') {
+    const frvp = drawing;
+    options.append(
+      labelled('Rows', integerInput(frvp.rows, 1, 500, (rows) => set({ ...(drawing as typeof frvp), rows }))),
+      labelled(
+        'Value area (%)',
+        integerInput(Math.round(frvp.valueArea * 100), 1, 100, (percent) =>
+          set({ ...(drawing as typeof frvp), valueArea: percent / 100 }),
+        ),
+      ),
+    );
+  }
+  options.append(
+    labelled('Locked', checkbox(!!drawing.locked, (locked) => set({ ...drawing, locked: locked || undefined }))),
+  );
+  dialog.append(options);
+
+  const footer = document.createElement('footer');
+  const close = document.createElement('button');
+  close.textContent = 'Close';
+  close.className = 'active';
+  close.addEventListener('click', () => dialog.close());
+  footer.append(document.createElement('span'), close);
+  dialog.append(footer);
+  document.body.append(dialog);
+  dialog.showModal();
+}

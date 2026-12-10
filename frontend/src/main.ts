@@ -12,10 +12,14 @@ import {
 import { stepOf } from './chart/step';
 import { Chart } from './chart/chart';
 import { DrawingLayer } from './drawings/layer';
+import type { Drawing } from './drawings/store';
 import { IndicatorLayer } from './indicators/layer';
 import { DEFS, defOf } from './indicators/store';
 import { Drawbar } from './ui/drawbar';
-import { openFrvpSettings } from './ui/frvp-dialog';
+import { confirmDialog } from './ui/controls';
+import { DrawingBar } from './ui/drawing-bar';
+import { openDrawingSettings } from './ui/drawing-dialog';
+import { DrawingList } from './ui/drawing-list';
 import { openIndicatorSettings } from './ui/indicator-dialog';
 import { Legend } from './ui/legend';
 import { Toolbar } from './ui/toolbar';
@@ -69,11 +73,49 @@ indicators.onChange = () => {
 };
 syncNeeds();
 const drawings = new DrawingLayer(chartElement, chart.api, chart.candles);
-const drawbar = new Drawbar(document.getElementById('drawbar')!, (tool) => drawings.setTool(tool));
+const editDrawing = (drawing: Drawing): void =>
+  openDrawingSettings(drawing, (next) => drawings.update(next));
+const drawingBar = new DrawingBar({
+  update: (next) => drawings.update(next),
+  remove: (id) => drawings.remove(id),
+  settings: editDrawing,
+});
+chartElement.append(drawingBar.element);
+const drawingList = new DrawingList({
+  list: () => drawings.list(),
+  update: (next) => drawings.update(next),
+  remove: (id) => drawings.remove(id),
+  select: (id) => drawings.select(id),
+  describe: (drawing) => drawings.describe(drawing),
+});
+const drawbarElement = document.getElementById('drawbar')!;
+const drawbar = new Drawbar(drawbarElement, {
+  onPick: (tool) => drawings.setTool(tool),
+  onToggleHidden: () => drawings.setAllHidden(!drawings.allHidden),
+  onDeleteAll: () => void deleteAllDrawings(),
+  onList: () => drawingList.toggle(),
+});
+drawbarElement.after(drawingList.element);
 drawings.onToolChange = (tool) => drawbar.setTool(tool);
-drawings.onEdit = (drawing) => {
-  if (drawing.kind === 'frvp') openFrvpSettings(drawing, (next) => drawings.update(next));
+drawings.onEdit = editDrawing;
+drawings.onChange = () => {
+  drawingBar.show(drawings.current());
+  drawingList.render();
+  drawbar.setAllHidden(drawings.allHidden);
+  drawbar.setDeletable(drawings.deletableCount());
 };
+drawings.onChange();
+
+async function deleteAllDrawings(): Promise<void> {
+  const count = drawings.deletableCount();
+  if (count === 0) return;
+  const locked = drawings.list().length - count;
+  const symbol = view.symbols[view.assetClass] ?? FIRST_SYMBOL[view.assetClass];
+  const message =
+    `Delete ${count} drawing${count === 1 ? '' : 's'} on ${symbol}?` +
+    (locked > 0 ? ` ${locked} locked drawing${locked === 1 ? ' is' : 's are'} kept.` : '');
+  if (await confirmDialog(message, 'Delete')) drawings.removeAll();
+}
 
 chart.onData = ({ assetClass, bars, timeframe, instrument }) => {
   const step = stepOf(timeframe);

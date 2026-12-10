@@ -67,9 +67,30 @@ press-and-drag.
 | Box | Click two opposite corners | Two (time, price) anchors |
 | Volume profile | Click the start, click the end | Start, end, rows, value area |
 
-- Click a drawing to select it, drag a handle to adjust it, press Delete to
-  remove it. Escape cancels a drawing in progress. A horizontal line drags from
-  anywhere along it.
+- **Select and edit.** Click a drawing to select it. Drag its body to move it
+  whole, or a handle to reshape it. Delete or Backspace removes it; Escape
+  cancels a drawing in progress.
+- **Drawing bar.** A selected drawing shows a bar at the top of the chart:
+  colour (and fill for boxes), width, line style, extend (trend lines), scale
+  link (trend lines), ray (horizontal lines), lock, hide, settings and delete.
+  Double-click a drawing for the full settings.
+- **Lock.** A locked drawing can be selected and its settings changed, but it
+  cannot be moved, resized or deleted, not even by "delete all".
+- **Hide.** A hidden drawing is not drawn and cannot be clicked. The drawing list
+  (the last button on the left toolbar) shows it again.
+- **Hide all / show all** (left toolbar) hides every drawing on every symbol
+  without changing each one's own hidden setting. It is remembered.
+- **Delete all** (left toolbar) deletes the current symbol's drawings after a
+  confirmation, keeping locked ones.
+- **Extend.** A trend line can continue past its left end, its right end, or
+  both. A horizontal line can be a ray to the right from where it was placed.
+- **Scale link.** A trend line follows the chart by default: straight on screen
+  in linear and in log, so toggling the scale changes the prices it passes
+  through between its anchors (as on TradingView). "Straight in log" keeps it
+  straight in log space, so on a linear chart it is a curve through the same
+  anchors; "Straight in linear" is the reverse. Moving a drawing keeps its
+  proportions in log space and its price distances in linear space.
+- **Style memory.** A new drawing takes the style last chosen for its tool.
 - Drawings are saved in the browser per asset class and symbol, as times and
   prices, so they stay put through zoom, scroll, timeframe changes and the log
   scale. On a coarser timeframe an anchor sits on the bar that contains its time.
@@ -93,9 +114,10 @@ a histogram of volume by price for that range:
 - the label above the box shows which bars the profile was built from, and says
   "tick volume" for FX, where real volume does not exist.
 
-Drag either edge to change the range; the profile reloads a moment after you
-stop. Double-click the histogram to change the number of rows (default 24) or
-the value area (default 70%). A chart can hold several profiles.
+Drag either edge to change the range, or the histogram to move the whole range;
+the profile reloads a moment after you stop. Double-click the histogram to change
+the number of rows (default 24) or the value area (default 70%). A chart can
+hold several profiles.
 
 The backend builds the profile from the finest bars that cover the range in at
 most 5,000 bars, trying 1m, 5m, 15m, 1h and 1d, and spreads each bar's volume

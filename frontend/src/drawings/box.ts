@@ -1,7 +1,8 @@
 // Box: a rectangle between two opposite (time, price) corners.
 
-import { COLOR, HIT_DISTANCE, place, type Pixel, type Tool, type View } from './geometry';
+import { HIT_DISTANCE, place, type Pixel, type Tool, type View } from './geometry';
 import type { Drawing } from './store';
+import { applyStroke, crisp, resolveStyle, rgba } from './style';
 
 type Box = Extract<Drawing, { kind: 'box' }>;
 
@@ -52,14 +53,15 @@ export const boxTool: Tool<Box> = {
     const placed = corners(box, view);
     if (!placed) return;
     const [a, b] = placed;
-    const x = Math.min(a.x, b.x);
-    const y = Math.min(a.y, b.y);
-    const width = Math.abs(b.x - a.x);
-    const height = Math.abs(b.y - a.y);
-    context.fillStyle = 'rgba(0, 188, 212, 0.12)';
+    const style = resolveStyle(box);
+    const x = crisp(Math.min(a.x, b.x), style.width);
+    const y = crisp(Math.min(a.y, b.y), style.width);
+    const width = Math.round(Math.abs(b.x - a.x));
+    const height = Math.round(Math.abs(b.y - a.y));
+    context.fillStyle = rgba(style.fill, style.fillOpacity);
     context.fillRect(x, y, width, height);
-    context.strokeStyle = COLOR;
-    context.lineWidth = 1;
-    context.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, width, height);
+    applyStroke(context, style);
+    context.strokeRect(x, y, width, height);
+    context.setLineDash([]);
   },
 };

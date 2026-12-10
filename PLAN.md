@@ -503,7 +503,7 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 ## Owner's additions (2026-12-08)
 
-Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2, F6 (themes; it shares the style work with F2), F3, F4, F5. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (themes; it shares the style work with F2), F3, F4, F5. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
 
 ### F1. Log scale: audit and make it correct
 
@@ -551,6 +551,15 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
 - **Colours and themes:** a drawing or indicator line whose colour the owner has not chosen stores no colour and takes the theme's default (F6). Only an explicit choice is saved, and it survives a theme switch.
 - **Seen in the owner's own chart (`docs/BTCUSD2.09.png`, not committed) but not in F2; ask before building:** a price label at the end of a line, such as "(48451.85)"; text notes on the chart ("Support", "Major Support"); an arrow; a parallel channel (two parallel trend lines with a dotted midline).
 - **Done when:** each row of the table works on all drawing types it applies to; move, extend and the scale link have unit tests of their geometry; everything survives reload, zoom, timeframe changes and the log toggle.
+- **As built (2026-12-10):**
+  - Storage fields: `style` (`color`, `width`, `line`, `fill`, `fillOpacity`; only what the owner chose), `hidden`, `locked`, `scale` (`log` or `linear`; missing = follow chart), `extend` (trend lines `left`/`right`/`both`; horizontal lines `right` = ray). Horizontal lines now store the `time` they were placed at, which a ray starts from; one drawn before F2 gets the time in the middle of the screen when it becomes a ray. Bad values fall back to the default on load.
+  - Scale link is offered on trend lines only: on boxes, horizontal lines and volume profiles it changes nothing visible. It also sets the space a move uses.
+  - Move: anchors shift by whole bars (snapping a finer-timeframe anchor to its bar only when the move changes time) and by a ratio (log) or difference (linear). A volume profile moves in time only and keeps its last bar in range across a market closure.
+  - The floating bar sits at the top centre of the chart rather than next to the drawing, so it does not jump while the chart scrolls; TradingView also shows it above the chart.
+  - Until F3's right panel exists, the drawing list is a pop-over from the left toolbar.
+  - Hide all is one switch for every symbol. Picking a drawing tool turns it off, so a new drawing is never invisible.
+  - Delete all asks in a dialog, Cancel focused.
+  - Code: `frontend/src/drawings/trend.ts` (path, extension, scale link), `move.ts`, `style.ts`; `frontend/src/ui/drawing-bar.ts`, `drawing-dialog.ts`, `drawing-list.ts`, `icons.ts` (own simple line icons, not TradingView's), `controls.ts`.
 
 ### F3. Symbol list panel, with per-symbol indicators
 

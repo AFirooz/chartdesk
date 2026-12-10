@@ -10,6 +10,7 @@ import {
   type LineSettings,
 } from '../indicators/common';
 import { createInstance, type Instance } from '../indicators/store';
+import { integerInput, labelled, modal, section, select } from './controls';
 
 export function openIndicatorSettings(
   initial: Instance,
@@ -17,8 +18,7 @@ export function openIndicatorSettings(
   onChange: (next: Instance) => void,
 ): void {
   let instance = structuredClone(initial);
-  const dialog = document.createElement('dialog');
-  dialog.className = 'settings';
+  const dialog = modal();
 
   const apply = (): void => onChange(structuredClone(instance));
 
@@ -67,48 +67,8 @@ export function openIndicatorSettings(
   };
 
   render();
-  dialog.addEventListener('close', () => dialog.remove());
-  // Clicking the backdrop closes, like Escape.
-  dialog.addEventListener('mousedown', (event) => {
-    if (event.target === dialog) dialog.close();
-  });
   document.body.append(dialog);
   dialog.showModal();
-}
-
-function section(title: string): HTMLElement {
-  const element = document.createElement('section');
-  const heading = document.createElement('h4');
-  heading.textContent = title;
-  element.append(heading);
-  return element;
-}
-
-function labelled(text: string, control: HTMLElement): HTMLElement {
-  const label = document.createElement('label');
-  label.className = 'field';
-  const span = document.createElement('span');
-  span.textContent = text;
-  label.append(span, control);
-  return label;
-}
-
-function select<T extends string | number>(
-  options: readonly T[],
-  value: T,
-  onPick: (value: T) => void,
-  text: (option: T) => string = String,
-): HTMLSelectElement {
-  const element = document.createElement('select');
-  options.forEach((option, index) => {
-    const item = document.createElement('option');
-    item.value = String(index);
-    item.textContent = text(option);
-    item.selected = option === value;
-    element.append(item);
-  });
-  element.addEventListener('change', () => onPick(options[Number(element.value)]!));
-  return element;
 }
 
 function inputControl(
@@ -117,20 +77,7 @@ function inputControl(
   onChange: (value: InputValue) => void,
 ): HTMLElement {
   if (def.kind === 'source') return select(SOURCES, value as (typeof SOURCES)[number], onChange);
-  const element = document.createElement('input');
-  element.type = 'number';
-  element.min = String(def.min);
-  element.max = String(def.max);
-  element.step = '1';
-  element.value = String(value);
-  // On change, not on every keystroke: "200" should not compute 2, then 20, then 200.
-  element.addEventListener('change', () => {
-    const typed = Math.round(Number(element.value));
-    const next = Number.isFinite(typed) ? Math.min(def.max, Math.max(def.min, typed)) : def.default;
-    element.value = String(next);
-    onChange(next);
-  });
-  return element;
+  return integerInput(value as number, def.min, def.max, onChange);
 }
 
 function lineRow(
