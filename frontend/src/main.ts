@@ -15,6 +15,7 @@ import { DrawingLayer } from './drawings/layer';
 import type { Drawing } from './drawings/store';
 import { IndicatorLayer } from './indicators/layer';
 import { DEFS, defOf } from './indicators/store';
+import { THEMES, THEME_NAMES, applyPageTheme, setTheme, theme, type ThemeName } from './theme';
 import { Drawbar } from './ui/drawbar';
 import { confirmDialog } from './ui/controls';
 import { DrawingBar } from './ui/drawing-bar';
@@ -55,13 +56,19 @@ function loadView(): View {
 const view = loadView();
 const statusBox = document.getElementById('status')!;
 const chartElement = document.getElementById('chart')!;
-const chart = new Chart(chartElement);
+applyPageTheme();
+const chart = new Chart(chartElement, theme());
 
-const indicators = new IndicatorLayer(chart.api, chart.candles);
+const indicators = new IndicatorLayer(chart.api, chart.series);
 const legend = new Legend(chartElement, indicators, (id) => {
   const instance = indicators.list().find((item) => item.id === id);
   if (instance) {
-    openIndicatorSettings(instance, defOf(instance.type)!, (next) => indicators.update(next));
+    openIndicatorSettings(
+      instance,
+      defOf(instance.type)!,
+      () => indicators.lineSettings(id),
+      (next) => indicators.update(next),
+    );
   }
 });
 const syncNeeds = (): void => {
@@ -72,7 +79,11 @@ indicators.onChange = () => {
   syncNeeds();
 };
 syncNeeds();
-const drawings = new DrawingLayer(chartElement, chart.api, chart.candles);
+const drawings = new DrawingLayer(chartElement, chart.api, chart.series);
+chart.onSeriesChange = (series) => {
+  indicators.moveTo(series);
+  drawings.moveTo(series);
+};
 const editDrawing = (drawing: Drawing): void =>
   openDrawingSettings(drawing, (next) => drawings.update(next));
 const drawingBar = new DrawingBar({
@@ -146,7 +157,21 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
     view.logScale = on;
     applyScale();
   },
-}, DEFS.map((def) => ({ value: def.type, label: def.name })));
+  onTheme: (name) => applyTheme(name),
+},
+  DEFS.map((def) => ({ value: def.type, label: def.name })),
+  THEME_NAMES.map((name) => ({ value: name, label: THEMES[name].label })),
+);
+toolbar.setTheme(theme().name);
+
+/** Restyle everything at once, without a reload and without moving the view. */
+function applyTheme(name: ThemeName): void {
+  const next = setTheme(name);
+  chart.setTheme(next);
+  indicators.restyle();
+  drawings.restyle();
+  toolbar.setTheme(next.name);
+}
 
 function status(message: string | null, isError = false): void {
   statusBox.hidden = message === null;

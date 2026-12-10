@@ -172,7 +172,7 @@ describe('volume profile tool', () => {
       kind: 'frvp',
       start: 2 * HOUR,
       end: 7 * HOUR,
-      rows: 24,
+      rows: 32,
       valueArea: 0.7,
     });
   });

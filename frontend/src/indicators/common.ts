@@ -43,6 +43,14 @@ export interface LineSettings {
   visible: boolean;
 }
 
+/**
+ * A line's saved settings: only what the owner chose. Colour, width and style
+ * left out follow the theme (theme.ts); `visible` is always saved.
+ */
+export type LineChoice = Partial<Pick<LineSettings, 'color' | 'width' | 'style'>> & {
+  visible: boolean;
+};
+
 export type InputValue = number | Source;
 export type Inputs = Record<string, InputValue>;
 
@@ -53,6 +61,7 @@ export type InputDef =
 export interface LineDef {
   key: string;
   label: string;
+  /** The line's look in the Dark theme; other themes may replace it (theme.ts). */
   default: LineSettings;
 }
 

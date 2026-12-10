@@ -503,7 +503,7 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 ## Owner's additions (2026-12-08)
 
-Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (themes; it shares the style work with F2), F3, F4, F5. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3, F4, F5. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
 
 ### F1. Log scale: audit and make it correct
 
@@ -537,7 +537,7 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
 | Move as a whole | Drag the body (not a handle) to move the drawing, keeping its shape: both anchors shift by the same number of bars and the same price change (the same ratio for a drawing linked to the log scale). |
 | Style | Colour, line width and line style (solid, dashed, dotted), like the indicator lines. Boxes also get a fill colour and opacity. The volume profile keeps its own colours but gets the same dialog for rows and value area. |
 | Hide / show | A hidden drawing is not drawn and cannot be clicked, so it is reached from the drawing list below. |
-| Lock | A locked drawing can be selected and its settings opened, but not moved, resized or deleted until unlocked. Shown by a small lock on the selected drawing. |
+| Lock | A locked drawing can be selected and its settings opened, but not moved, resized or deleted until unlocked. A selected locked drawing shows no handles and no lock mark (owner, 2026-12-10). |
 | Extend | Trend lines extend left, right or both (ray and infinite line). Horizontal lines already span the chart; also allow a horizontal ray from its anchor time. |
 | Scale link | Each drawing chooses "follow chart" (default, TradingView's behaviour: straight on screen in either mode), "log" or "linear". A drawing linked to log is straight in log space, so in linear mode a trend line is drawn as a curve through the same anchors, and the reverse for one linked to linear. Extensions are computed in the linked space. |
 
@@ -631,6 +631,15 @@ The owner wants to switch between looks, and likes two: the dark TradingView-lik
 - **Switching:** a control in the toolbar; the choice is remembered. Everything restyles at once, without a reload and without moving the view.
 - **Explicit choices win:** a line or drawing the owner gave a colour keeps it in every theme; everything left on its default follows the theme (see F2, "Colours and themes").
 - **Done when:** both themes can be switched back and forth with nothing left in the other theme's colours; saved drawings and indicators look right in both; README shows a screenshot of each.
+- **As built (2026-12-10):**
+  - `frontend/src/theme.ts` holds each theme's chart, price-bar, canvas and default line colours and formats; the page's colours are CSS variables in `style.css` under `:root` (Dark) and `:root[data-theme='mono']`. An inline script in `index.html` sets the saved theme before the first paint. Saved under `chartdesk.theme`.
+  - The theme select is at the right end of the toolbar.
+  - Indicator lines now save only a chosen colour, width or style (`chartdesk.indicators` becomes `{version: 2, instances}`). A version-1 save is migrated once: values equal to the line's old default are dropped and follow the theme.
+  - Mono formats count every line of every indicator in list order (Ichimoku uses five), so removing an indicator moves the later lines up a format.
+  - A theme switch that changes candles to bars replaces the price series; the drawings and the Ichimoku cloud move to the new series, and the visible range is restored.
+  - The last-price label is a price line drawn by the app in both themes, so it stays teal or red on Mono's white bars.
+  - The volume profile now uses the owner's TradingView settings from "Target look": 32 rows by default (new profiles only), blue and gold value area, muted rows outside it, red POC, dotted VAH and VAL, nearly transparent box. The "1d bars" label is kept.
+  - A horizontal line's axis label picks black or white text for its colour.
 
 ### Target look: the owner's TradingView layout
 
@@ -670,7 +679,7 @@ The owner's screenshots (2026-12-09) show the interface this app should grow tow
 | Histogram box | Nearly transparent | Faint blue-grey fill, edge lines |
 | Label | None | "1d bars" above the box |
 
-When F2 gives drawings a style dialog, make these the volume profile's defaults: 32 rows, blue and gold value area, muted rows outside it, red POC, dotted VAH and VAL.
+When F2 gives drawings a style dialog, make these the volume profile's defaults: 32 rows, blue and gold value area, muted rows outside it, red POC, dotted VAH and VAL. (Done in F6, 2026-12-10; the "This app today" column is from before that.)
 
 ## Testing
 

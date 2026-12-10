@@ -8,6 +8,7 @@ import { lineTool } from './line';
 import { moveDrawing, priceShift } from './move';
 import { parseDrawings, type Drawing } from './store';
 import { dashFor, resolveStyle, withStyle } from './style';
+import { DARK, MONO, textOn } from '../theme';
 import { interpolate, spaceOf, trendPath } from './trend';
 
 const HOUR = 3600;
@@ -188,6 +189,13 @@ describe('style', () => {
     expect(resolveStyle(red)).toMatchObject({ fill: '#ff0000', line: 'dotted' });
   });
 
+  it('defaults follow the theme; a chosen colour wins in every theme', () => {
+    expect(resolveStyle(plain, MONO)).toMatchObject({ color: '#ffffff', fill: '#ffffff' });
+    const red = withStyle(plain, { color: '#ff0000' });
+    expect(resolveStyle(red, MONO).color).toBe('#ff0000');
+    expect(resolveStyle(red, DARK).color).toBe('#ff0000');
+  });
+
   it('dashes scale with the width', () => {
     expect(dashFor('solid', 2)).toEqual([]);
     expect(dashFor('dashed', 1)).toEqual([6, 4]);
@@ -230,5 +238,15 @@ describe('saved drawings', () => {
       { id: '4', kind: 'hline', price: 5 },
       { id: '5', kind: 'box', a: { time: 1, price: 2 }, b: { time: 3, price: 4 } },
     ]);
+  });
+});
+
+describe('label text', () => {
+  it('is black on light colours and white on dark ones', () => {
+    expect(textOn('#ffffff')).toBe('#000000');
+    expect(textOn('#ffeb3b')).toBe('#000000');
+    expect(textOn('#00bcd4')).toBe('#ffffff'); // the Dark default keeps its white text
+    expect(textOn('#2962ff')).toBe('#ffffff');
+    expect(textOn('#000000')).toBe('#ffffff');
   });
 });

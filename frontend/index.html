@@ -6,6 +6,12 @@
     <title>chartdesk</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/src/style.css" />
+    <script>
+      // The saved theme before the first paint, so Mono does not flash dark (src/theme.ts).
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('chartdesk.theme') || 'dark';
+      } catch {}
+    </script>
   </head>
   <body>
     <header id="toolbar"></header>

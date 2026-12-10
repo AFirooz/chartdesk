@@ -1,19 +1,27 @@
-// Chart setup, the scale toggle and history loading.
+// Chart setup, the theme, the scale toggle and history loading.
 
 import {
+  BarSeries,
   CandlestickSeries,
   CrosshairMode,
+  LineStyle,
   PriceScaleMode,
   TickMarkType,
   createChart,
   type AutoscaleInfo,
   type CandlestickData,
+  type ChartOptions,
+  type DeepPartial,
   type IChartApi,
+  type IPriceLine,
   type ISeriesApi,
+  type PriceFormat,
+  type SeriesType,
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { fetchBars, type AssetClass, type Bar, type Instrument, type Timeframe } from '../api/client';
+import type { Theme } from '../theme';
 import { fitWithoutSpikes } from './autoscale';
 import { LiveFeed, mergeBar, type LiveMode } from './live';
 import { formatPrice } from './price';
@@ -42,6 +50,19 @@ function toCandle(bar: Bar): CandlestickData<Time> {
   };
 }
 
+/** The chart's own colours in a theme: background, text, axes, crosshair, no grid. */
+function chartColors(theme: Theme): DeepPartial<ChartOptions> {
+  const { background, text, border, crosshair, crosshairLabel } = theme.chart;
+  const line = { color: crosshair, width: 1, style: LineStyle.LargeDashed, labelBackgroundColor: crosshairLabel } as const;
+  return {
+    layout: { background: { color: background }, textColor: text },
+    grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+    crosshair: { vertLine: line, horzLine: line },
+    rightPriceScale: { borderColor: border },
+    timeScale: { borderColor: border },
+  };
+}
+
 export interface ChartData {
   assetClass: AssetClass;
   bars: Bar[];
@@ -52,7 +73,10 @@ export interface ChartData {
 export class Chart {
   /** The library objects, for layers that draw on the chart (indicators, drawings). */
   readonly api: IChartApi;
-  readonly candles: ISeriesApi<'Candlestick'>;
+  /** The price bars: candles or OHLC bars, by theme. Replaced on a theme switch. */
+  series: ISeriesApi<SeriesType>;
+  /** Called after a theme switch replaced `series`, for layers attached to it. */
+  onSeriesChange?: (series: ISeriesApi<SeriesType>) => void;
   /** Called whenever the bars change: a new symbol or timeframe, or older history arriving. */
   onData?: (data: ChartData) => void;
   /** Called when live updates connect, run, or fall back to polling. */
@@ -66,26 +90,30 @@ export class Chart {
   private hasMore = false;
   private loadingOlder = false;
   private crosshair: CrosshairKind = 'time';
+  private theme: Theme;
+  private priceFormat?: PriceFormat;
+  private lastPrice?: IPriceLine;
   // Bumped on every show(); responses from an earlier symbol or timeframe are dropped.
   private generation = 0;
   private current?: { assetClass: AssetClass; symbol: string; timeframe: Timeframe };
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, theme: Theme) {
+    this.theme = theme;
+    const colors = chartColors(theme);
     this.api = createChart(container, {
+      ...colors,
       autoSize: true,
       layout: {
-        background: { color: '#131722' },
-        textColor: '#d1d4dc',
+        ...colors.layout,
         fontSize: 11,
         attributionLogo: true, // required by the library's licence; keep on
       },
-      grid: { vertLines: { color: '#1e222d' }, horzLines: { color: '#1e222d' } },
-      crosshair: { mode: CrosshairMode.Normal },
+      crosshair: { ...colors.crosshair, mode: CrosshairMode.Normal },
       // A fixed minimum width, so the chart does not shift sideways when the
       // price labels get shorter or longer as history loads.
-      rightPriceScale: { borderColor: '#2a2e39', minimumWidth: 92 },
+      rightPriceScale: { ...colors.rightPriceScale, minimumWidth: 92 },
       timeScale: {
-        borderColor: '#2a2e39',
+        ...colors.timeScale,
         timeVisible: true,
         secondsVisible: false,
         rightOffset: 8,
@@ -99,25 +127,10 @@ export class Chart {
         timeFormatter: (time: Time) => formatCrosshair(time as number, this.crosshair),
       },
     });
-    this.candles = this.api.addSeries(CandlestickSeries, {
-      upColor: '#26a69a',
-      downColor: '#ef5350',
-      wickUpColor: '#26a69a',
-      wickDownColor: '#ef5350',
-      borderVisible: false,
-      // Fit the axis without bad-print wicks; the bars themselves are never changed.
-      autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
-        const info = original();
-        const range = this.api.timeScale().getVisibleLogicalRange();
-        if (!info?.priceRange || !range) return info;
-        const fit = fitWithoutSpikes(this.bars, Math.floor(range.from), Math.ceil(range.to));
-        if (!fit) return info;
-        return { ...info, priceRange: { minValue: fit.min, maxValue: fit.max } };
-      },
-    });
+    this.series = this.addPriceSeries();
     this.api.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       if (!range) return;
-      const info = this.candles.barsInLogicalRange(range);
+      const info = this.series.barsInLogicalRange(range);
       // Lines that need `leadBars` of history would otherwise stop short on screen.
       if (info && info.barsBefore < LOAD_MORE_WHEN_BARS_LEFT + this.leadBars) {
         void this.loadOlder();
@@ -136,13 +149,12 @@ export class Chart {
     this.hasMore = response.has_more;
     this.crosshair = crosshairKind(timeframe);
     const precision = response.instrument.price_precision;
-    this.candles.applyOptions({
-      priceFormat: {
-        type: 'custom',
-        minMove: 10 ** -precision,
-        formatter: (price: number) => formatPrice(price, precision),
-      },
-    });
+    this.priceFormat = {
+      type: 'custom',
+      minMove: 10 ** -precision,
+      formatter: (price: number) => formatPrice(price, precision),
+    };
+    this.series.applyOptions({ priceFormat: this.priceFormat });
     this.instrument = response.instrument;
     this.startLive();
     // A price scale dragged by hand on the last chart would not fit this one.
@@ -174,6 +186,75 @@ export class Chart {
     if (this.bars.length > 0 && this.bars.length < this.minBars) void this.loadOlder();
   }
 
+  /**
+   * Restyle in another theme without moving the view. A theme with other price
+   * bars (candles or OHLC bars) replaces the series; `onSeriesChange` follows.
+   */
+  setTheme(theme: Theme): void {
+    const previous = this.theme;
+    this.theme = theme;
+    this.api.applyOptions(chartColors(theme));
+    if (theme.priceBars === previous.priceBars) {
+      this.series.applyOptions(this.seriesColors());
+      this.updateLastPrice();
+      return;
+    }
+    const old = this.series;
+    const range = this.api.timeScale().getVisibleLogicalRange();
+    this.lastPrice = undefined;
+    this.series = this.addPriceSeries();
+    this.series.setData(this.bars.map(toCandle));
+    this.series.setSeriesOrder(0); // under the indicator lines, as before
+    this.onSeriesChange?.(this.series);
+    this.api.removeSeries(old);
+    if (range) this.api.timeScale().setVisibleLogicalRange(range);
+    this.updateLastPrice();
+  }
+
+  private addPriceSeries(): ISeriesApi<SeriesType> {
+    const common = {
+      ...this.seriesColors(),
+      ...(this.priceFormat ? { priceFormat: this.priceFormat } : {}),
+      // The last-price label is a price line, so it keeps its colours in every theme.
+      lastValueVisible: false,
+      priceLineVisible: false,
+      // Fit the axis without bad-print wicks; the bars themselves are never changed.
+      autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
+        const info = original();
+        const range = this.api.timeScale().getVisibleLogicalRange();
+        if (!info?.priceRange || !range) return info;
+        const fit = fitWithoutSpikes(this.bars, Math.floor(range.from), Math.ceil(range.to));
+        if (!fit) return info;
+        return { ...info, priceRange: { minValue: fit.min, maxValue: fit.max } };
+      },
+    };
+    return this.theme.priceBars === 'bars'
+      ? this.api.addSeries(BarSeries, { ...common, openVisible: true, thinBars: true })
+      : this.api.addSeries(CandlestickSeries, common);
+  }
+
+  private seriesColors(): Record<string, string | boolean> {
+    const { up, down } = this.theme;
+    return this.theme.priceBars === 'bars'
+      ? { upColor: up, downColor: down }
+      : { upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false };
+  }
+
+  /** The last-price label and line, coloured by the last bar's direction. */
+  private updateLastPrice(): void {
+    const bar = this.bars.at(-1);
+    if (!bar) return;
+    const options = {
+      price: bar.close,
+      color: bar.close >= bar.open ? this.theme.lastUp : this.theme.lastDown,
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: true,
+    } as const;
+    if (this.lastPrice) this.lastPrice.applyOptions(options);
+    else this.lastPrice = this.series.createPriceLine(options);
+  }
+
   setLogScale(on: boolean): void {
     this.api.priceScale('right').applyOptions({
       mode: on ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
@@ -192,7 +273,8 @@ export class Chart {
         const merge = mergeBar(this.bars, bar);
         if (merge === 'ignore') return;
         // A new bar scrolls the chart along when its right edge is in view.
-        this.candles.update(toCandle(bar), merge === 'history');
+        this.series.update(toCandle(bar), merge === 'history');
+        this.updateLastPrice();
         this.emit();
       },
       (mode, detail) => this.onLive?.(mode, detail),
@@ -200,7 +282,8 @@ export class Chart {
   }
 
   private publish(): void {
-    this.candles.setData(this.bars.map(toCandle));
+    this.series.setData(this.bars.map(toCandle));
+    this.updateLastPrice();
     this.emit();
   }
 

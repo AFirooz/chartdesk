@@ -11,12 +11,14 @@ import {
   type AssetClass,
   type VolumeProfile,
 } from '../api/client';
+import { theme } from '../theme';
 import { HIT_DISTANCE, type Tool, type View } from './geometry';
 import type { Drawing } from './store';
+import { dashFor } from './style';
 
 export type Frvp = Extract<Drawing, { kind: 'frvp' }>;
 
-export const FRVP_DEFAULTS = { rows: 24, valueArea: 0.7 };
+export const FRVP_DEFAULTS = { rows: 32, valueArea: 0.7 };
 const REFETCH_DELAY_MS = 300; // while an edge is being dragged
 const WIDEST_ROW = 0.3; // the longest row, as a share of the range's width
 const MIN_HISTOGRAM = 60; // px; a narrow range still gets a readable histogram
@@ -26,10 +28,6 @@ const LABEL_HEIGHT = 14; // px, with its background
 export function histogramWidth(rangeWidth: number): number {
   return Math.max(rangeWidth * WIDEST_ROW, MIN_HISTOGRAM);
 }
-const UP = '38, 166, 154';
-const DOWN = '239, 83, 80';
-const POC = '#f5a623';
-const EDGE = '#5d6b98';
 
 interface Entry {
   key: string;
@@ -152,10 +150,11 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
       const box = frame(drawing, view, profile);
       if (!box) return;
       const width = box.right - box.left;
+      const colors = theme().profile;
 
-      context.fillStyle = 'rgba(93, 107, 152, 0.10)';
+      context.fillStyle = colors.box;
       context.fillRect(box.left, box.top, width, box.bottom - box.top);
-      context.strokeStyle = EDGE;
+      context.strokeStyle = colors.edge;
       context.lineWidth = 1;
       for (const x of [box.left, box.right]) {
         context.beginPath();
@@ -175,9 +174,9 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
         if (box.top >= LABEL_HEIGHT + 2) y = box.top - LABEL_HEIGHT - 2;
         else if (box.bottom + LABEL_HEIGHT + 2 <= view.height) y = box.bottom + 2;
         else y = Math.max(box.top, 0) + 2;
-        context.fillStyle = 'rgba(19, 23, 34, 0.85)';
+        context.fillStyle = theme().overlay.background;
         context.fillRect(box.left, y, textWidth + 8, LABEL_HEIGHT);
-        context.fillStyle = '#9aa0b4';
+        context.fillStyle = theme().overlay.text;
         context.fillText(text, box.left + 4, y + LABEL_HEIGHT / 2);
       };
       if (!profile) return label(entry?.error ?? (drawing.id === 'preview' ? '' : 'Loading…'));
@@ -194,28 +193,30 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
         const height = Math.max(bottom - top - 1, 1);
         const inValueArea =
           row.price_low >= profile.val - hairline && row.price_high <= profile.vah + hairline;
-        const alpha = inValueArea ? 0.6 : 0.25;
         const up = row.up * scale;
-        context.fillStyle = `rgba(${UP}, ${alpha})`;
+        context.fillStyle = inValueArea ? colors.valueAreaUp : colors.up;
         context.fillRect(box.left, top, up, height);
-        context.fillStyle = `rgba(${DOWN}, ${alpha})`;
+        context.fillStyle = inValueArea ? colors.valueAreaDown : colors.down;
         context.fillRect(box.left + up, top, row.down * scale, height);
       }
 
-      const level = (price: number, lineWidth: number, color: string): void => {
+      const level = (price: number, lineWidth: number, color: string, dash: number[]): void => {
         const y = view.y(price);
         if (y === null) return;
         context.strokeStyle = color;
         context.lineWidth = lineWidth;
+        context.setLineDash(dash);
         context.beginPath();
         context.moveTo(box.left, Math.round(y) + 0.5);
         context.lineTo(box.right, Math.round(y) + 0.5);
         context.stroke();
+        context.setLineDash([]);
       };
       const poc = profile.rows[profile.poc_row]!;
-      level(profile.vah, 1, EDGE);
-      level(profile.val, 1, EDGE);
-      level((poc.price_low + poc.price_high) / 2, 2, POC);
+      const dash = dashFor(colors.levelStyle, 1);
+      level(profile.vah, 1, colors.levels, dash);
+      level(profile.val, 1, colors.levels, dash);
+      level((poc.price_low + poc.price_high) / 2, 2, colors.poc, []);
 
       const tags = [profile.timeframe_used + ' bars'];
       if (profile.volume_kind === 'tick') tags.push('tick volume');

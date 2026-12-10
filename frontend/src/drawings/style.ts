@@ -1,10 +1,9 @@
-// A drawing's look: the owner's choices over the defaults, and canvas helpers.
-// The defaults move into the theme in PLAN.md F6.
+// A drawing's look: the owner's choices over the theme's defaults, and canvas helpers.
 
 import type { LineStyleName } from '../indicators/common';
+import { theme, type Theme } from '../theme';
 import type { Drawing, DrawingKind, DrawingStyle, LineWidth } from './store';
 
-export const DEFAULT_COLOR = '#00bcd4';
 const DEFAULT_WIDTH: Record<DrawingKind, LineWidth> = { line: 2, hline: 1, box: 1, frvp: 1 };
 const DEFAULT_FILL_OPACITY = 0.12;
 
@@ -16,9 +15,9 @@ export interface ResolvedStyle {
   fillOpacity: number;
 }
 
-export function resolveStyle(drawing: Drawing): ResolvedStyle {
+export function resolveStyle(drawing: Drawing, current: Theme = theme()): ResolvedStyle {
   const style = drawing.style ?? {};
-  const color = style.color ?? DEFAULT_COLOR;
+  const color = style.color ?? current.drawing;
   return {
     color,
     width: style.width ?? DEFAULT_WIDTH[drawing.kind],

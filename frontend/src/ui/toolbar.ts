@@ -1,4 +1,5 @@
-// The top toolbar: asset class, symbol search, timeframes, log toggle, data-source label.
+// The top toolbar: asset class, symbol search, timeframes, log toggle, data-source
+// label, theme.
 
 import {
   CHART_TIMEFRAMES,
@@ -9,6 +10,7 @@ import {
   type ChartTimeframe,
 } from '../api/client';
 import type { LiveMode } from '../chart/live';
+import type { ThemeName } from '../theme';
 import { SymbolSearch } from './search';
 
 const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
@@ -28,6 +30,7 @@ export interface ToolbarHandlers {
   onInstrument(instrument: Instrument): void;
   onTimeframe(timeframe: ChartTimeframe): void;
   onLogScale(on: boolean): void;
+  onTheme(name: ThemeName): void;
 }
 
 export class Toolbar {
@@ -38,9 +41,15 @@ export class Toolbar {
   private readonly logButton = document.createElement('button');
   private readonly source = document.createElement('span');
   private readonly live = document.createElement('span');
+  private readonly themeSelect = document.createElement('select');
   private classes: AssetClassInfo[] = [];
 
-  constructor(root: HTMLElement, handlers: ToolbarHandlers, indicators: MenuItem[]) {
+  constructor(
+    root: HTMLElement,
+    handlers: ToolbarHandlers,
+    indicators: MenuItem[],
+    themes: MenuItem[],
+  ) {
     this.classSelect.title = 'Asset class';
     this.classSelect.addEventListener('change', () => {
       handlers.onAssetClass(this.classSelect.value as AssetClass);
@@ -68,6 +77,18 @@ export class Toolbar {
       handlers.onLogScale(!this.logButton.classList.contains('active'));
     });
 
+    this.themeSelect.title = 'Theme';
+    for (const item of themes) {
+      const option = document.createElement('option');
+      option.value = item.value;
+      option.textContent = item.label;
+      this.themeSelect.append(option);
+    }
+    this.themeSelect.addEventListener('change', () => {
+      handlers.onTheme(this.themeSelect.value as ThemeName);
+      this.themeSelect.blur(); // arrow keys go back to the chart
+    });
+
     const spacer = document.createElement('div');
     spacer.className = 'spacer';
     this.source.className = 'source';
@@ -83,6 +104,7 @@ export class Toolbar {
       spacer,
       this.live,
       this.source,
+      this.themeSelect,
     );
   }
 
@@ -131,6 +153,10 @@ export class Toolbar {
 
   setLogScale(on: boolean): void {
     this.logButton.classList.toggle('active', on);
+  }
+
+  setTheme(name: ThemeName): void {
+    this.themeSelect.value = name;
   }
 }
 

@@ -1,5 +1,6 @@
 // Settings dialog for one indicator: its inputs, and colour / width / style /
-// visibility for each line. Changes apply to the chart as they are made.
+// visibility for each line. Changes apply to the chart as they are made. Only a
+// changed colour, width or style is saved; the rest follow the theme.
 
 import {
   LINE_STYLES,
@@ -15,6 +16,8 @@ import { integerInput, labelled, modal, section, select } from './controls';
 export function openIndicatorSettings(
   initial: Instance,
   def: IndicatorDef,
+  /** The lines as drawn now, the theme's defaults filled in. */
+  shown: () => Record<string, LineSettings> | undefined,
   onChange: (next: Instance) => void,
 ): void {
   let instance = structuredClone(initial);
@@ -40,10 +43,13 @@ export function openIndicatorSettings(
     }
 
     const style = section('Style');
+    const settings = shown();
     for (const line of def.lines) {
+      const current = settings?.[line.key];
+      if (!current) continue;
       style.append(
-        lineRow(line.label, instance.lines[line.key]!, (settings) => {
-          instance.lines[line.key] = settings;
+        lineRow(line.label, current, (patch) => {
+          instance.lines[line.key] = { ...instance.lines[line.key]!, ...patch };
           apply();
         }),
       );
@@ -83,15 +89,10 @@ function inputControl(
 function lineRow(
   label: string,
   settings: LineSettings,
-  onChange: (settings: LineSettings) => void,
+  set: (patch: Partial<LineSettings>) => void,
 ): HTMLElement {
   const row = document.createElement('div');
   row.className = 'line-row';
-  let current = settings;
-  const set = (patch: Partial<LineSettings>): void => {
-    current = { ...current, ...patch };
-    onChange(current);
-  };
 
   const visible = document.createElement('input');
   visible.type = 'checkbox';

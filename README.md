@@ -44,6 +44,8 @@ and are remembered across symbols and reloads.
 
 Every line has its own colour, width (1 to 4 px), style (solid, dashed, dotted)
 and show/hide switch. Sources are open, high, low, close, hl2, hlc3 and ohlc4.
+A line whose colour, width or style you have not changed follows the theme (see
+[Themes](#themes)); "Defaults" in the settings puts it back on the theme.
 
 - LSMA matches TradingView's `ta.linreg(source, length, offset)` and SMMA matches
   `ta.rma`. Ichimoku draws the spans `displacement - 1` bars ahead and the
@@ -91,6 +93,8 @@ press-and-drag.
   anchors; "Straight in linear" is the reverse. Moving a drawing keeps its
   proportions in log space and its price distances in linear space.
 - **Style memory.** A new drawing takes the style last chosen for its tool.
+- **Colours.** A drawing you have not given a colour takes the theme's (cyan in
+  Dark, white in Mono). One you coloured keeps it in every theme.
 - Drawings are saved in the browser per asset class and symbol, as times and
   prices, so they stay put through zoom, scroll, timeframe changes and the log
   scale. On a coarser timeframe an anchor sits on the bar that contains its time.
@@ -105,18 +109,18 @@ a histogram of volume by price for that range:
 
 - rows start at the left edge of the range; the longest takes 30% of its width,
   and at least 60 px, so a range one bar wide still shows a histogram;
-- each row is split into up volume (green) and down volume (red). A bar counts
-  as up when it closed at or above its open; no data source here gives the
-  direction of each trade;
-- the amber line is the point of control (the row with the most volume), the two
-  thin lines are the value area high and low, and rows outside the value area
-  are dimmer;
+- each row is split into up volume and down volume (in Dark, blue and gold
+  inside the value area). A bar counts as up when it closed at or above its
+  open; no data source here gives the direction of each trade;
+- the solid line is the point of control (the row with the most volume; red in
+  Dark, white in Mono), the two dotted lines are the value area high and low,
+  and rows outside the value area are dimmer;
 - the label above the box shows which bars the profile was built from, and says
   "tick volume" for FX, where real volume does not exist.
 
 Drag either edge to change the range, or the histogram to move the whole range;
 the profile reloads a moment after you stop. Double-click the histogram to change
-the number of rows (default 24) or the value area (default 70%). A chart can
+the number of rows (default 32) or the value area (default 70%). A chart can
 hold several profiles.
 
 The backend builds the profile from the finest bars that cover the range in at
@@ -124,6 +128,31 @@ most 5,000 bars, trying 1m, 5m, 15m, 1h and 1d, and spreads each bar's volume
 evenly across its low-to-high span. The numbers will not match another
 platform's exactly: they depend on the bar size, the row count and the data
 source.
+
+## Themes
+
+The select at the right end of the toolbar switches theme. Everything restyles at
+once, without a reload and without moving the view, and the choice is remembered.
+
+| | Dark | Mono |
+| --- | --- | --- |
+| Background | `#14171f`, no grid | Black, no grid |
+| Price bars | Candles, teal up and red down | OHLC bars, all white: open tick left, close tick right |
+| Last-price label | Teal or red | Teal or red |
+| Drawings | Cyan | White |
+| Indicator lines | A colour per line | White and grey, told apart by format |
+| Volume profile | Blue and gold value area, red POC | White value area, grey outside, white POC |
+
+In Mono the indicator lines take formats in the order they were added, across
+all indicators: solid 2 px white, dashed white, dotted white, then the same in
+thin grey, and round again. Removing an indicator moves the later lines up.
+
+Only defaults change with the theme. A colour, width or style you chose for a
+line or drawing is saved with it and kept in every theme.
+
+![Dark theme, demo mode with made-up prices](docs/theme-dark.png)
+
+![Mono theme, demo mode with made-up prices](docs/theme-mono.png)
 
 ## Log scale
 

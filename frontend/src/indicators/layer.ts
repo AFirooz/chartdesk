@@ -8,18 +8,21 @@ import {
   type ISeriesApi,
   type LineData,
   type MouseEventParams,
+  type SeriesType,
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
 import type { Bar } from '../api/client';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
+import { theme } from '../theme';
 import { CloudPrimitive } from './cloud';
-import type { LineStyleName, Point } from './common';
+import type { LineSettings, LineStyleName, Point } from './common';
 import {
   createInstance,
   defOf,
   loadInstances,
+  resolveLines,
   saveInstances,
   type Instance,
 } from './store';
@@ -50,12 +53,34 @@ export class IndicatorLayer {
   private readonly drawn = new Map<string, Drawn>();
   private bars: Bar[] = [];
   private step: Step = fixedStep(60);
+  private resolved = new Map<string, Record<string, LineSettings>>();
 
   constructor(
     private readonly chart: IChartApi,
-    private readonly candles: ISeriesApi<'Candlestick'>,
+    private candles: ISeriesApi<SeriesType>,
   ) {
-    for (const instance of this.instances) this.draw(instance);
+    this.drawAll();
+  }
+
+  /** Every line's settings, the theme's defaults filled in. */
+  lineSettings(id: string): Record<string, LineSettings> | undefined {
+    return this.resolved.get(id);
+  }
+
+  /** Redraw in the current theme. */
+  restyle(): void {
+    this.drawAll();
+    this.onChange?.();
+  }
+
+  /** The chart replaced its price series (a theme with other price bars): move the clouds. */
+  moveTo(series: ISeriesApi<SeriesType>): void {
+    for (const drawn of this.drawn.values()) {
+      if (!drawn.cloud) continue;
+      this.candles.detachPrimitive(drawn.cloud);
+      series.attachPrimitive(drawn.cloud);
+    }
+    this.candles = series;
   }
 
   list(): readonly Instance[] {
@@ -65,9 +90,8 @@ export class IndicatorLayer {
   add(type: string): void {
     const def = defOf(type);
     if (!def) return;
-    const instance = createInstance(def);
-    this.instances.push(instance);
-    this.draw(instance);
+    this.instances.push(createInstance(def));
+    this.drawAll(); // in Mono the new lines take the next formats
     this.changed();
   }
 
@@ -79,6 +103,7 @@ export class IndicatorLayer {
       this.drawn.delete(id);
     }
     this.instances = this.instances.filter((instance) => instance.id !== id);
+    this.drawAll(); // in Mono the later lines move up a format
     this.changed();
   }
 
@@ -87,6 +112,7 @@ export class IndicatorLayer {
     const index = this.instances.findIndex((instance) => instance.id === next.id);
     if (index < 0) return;
     this.instances[index] = next;
+    this.resolved = resolveLines(this.instances, theme());
     this.draw(next);
     this.changed();
   }
@@ -127,7 +153,7 @@ export class IndicatorLayer {
     this.bars = bars;
     this.step = step;
     this.precision = precision;
-    for (const instance of this.instances) this.draw(instance);
+    this.drawAll();
     this.onChange?.();
   }
 
@@ -139,7 +165,7 @@ export class IndicatorLayer {
       if (!drawn || !instance.visible) continue;
       const values: LegendValue[] = [];
       for (const [key, series] of drawn.lines) {
-        const settings = instance.lines[key]!;
+        const settings = this.resolved.get(instance.id)![key]!;
         if (!settings.visible) continue;
         const point = param?.time
           ? (param.seriesData.get(series) as LineData<Time> | undefined)
@@ -154,6 +180,11 @@ export class IndicatorLayer {
   private changed(): void {
     saveInstances(this.instances);
     this.onChange?.();
+  }
+
+  private drawAll(): void {
+    this.resolved = resolveLines(this.instances, theme());
+    for (const instance of this.instances) this.draw(instance);
   }
 
   /** Create the instance's series if needed, then restyle and recompute them. */
@@ -175,7 +206,7 @@ export class IndicatorLayer {
     drawn.output = def.compute(this.bars, instance.inputs, this.step);
     const precision = this.precision;
     for (const [key, series] of drawn.lines) {
-      const settings = instance.lines[key]!;
+      const settings = this.resolved.get(instance.id)![key]!;
       series.applyOptions({
         color: settings.color,
         lineWidth: settings.width,

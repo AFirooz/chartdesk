@@ -15,14 +15,16 @@ import {
   type Logical,
   type PrimitiveHoveredItem,
   type SeriesAttachedParameter,
+  type SeriesType,
   type Time,
 } from 'lightweight-charts';
 import type { AssetClass, Bar } from '../api/client';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
+import { textOn, theme } from '../theme';
 import { boxTool } from './box';
 import { ProfileCache, createFrvpTool } from './frvp';
-import { COLOR, indexToTime, timeToIndex, type Pixel, type Tool, type View } from './geometry';
+import { indexToTime, timeToIndex, type Pixel, type Tool, type View } from './geometry';
 import { hlineTool } from './hline';
 import { lineTool } from './line';
 import { moveDrawing, priceShift } from './move';
@@ -93,7 +95,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   constructor(
     private readonly container: HTMLElement,
     private readonly chart: IChartApi,
-    private readonly candles: ISeriesApi<'Candlestick'>,
+    private candles: ISeriesApi<SeriesType>,
   ) {
     this.paneView = {
       zOrder: () => 'top',
@@ -133,6 +135,18 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 
   list(): readonly Drawing[] {
     return this.drawings;
+  }
+
+  /** The chart replaced its price series (a theme with other price bars): follow it. */
+  moveTo(series: ISeriesApi<SeriesType>): void {
+    this.candles.detachPrimitive(this);
+    this.candles = series;
+    series.attachPrimitive(this);
+  }
+
+  /** Redraw in the current theme, and tell the bar and list to refresh their colours. */
+  restyle(): void {
+    this.changed(false);
   }
 
   /** The selected drawing, when it is on screen. */
@@ -234,12 +248,13 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       if (drawing.kind !== 'hline' || !this.isVisible(drawing)) return [];
       const y = this.candles.priceToCoordinate(drawing.price);
       if (y === null) return [];
+      const color = resolveStyle(drawing).color;
       return [
         {
           coordinate: () => y,
           text: () => formatPrice(drawing.price, precision),
-          textColor: () => '#ffffff',
-          backColor: () => resolveStyle(drawing).color,
+          textColor: () => textOn(color),
+          backColor: () => color,
         },
       ];
     });
@@ -484,13 +499,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 
     const selected = this.selectedDrawing();
     if (!selected) return;
+    if (selected.locked) return; // no handles, and no lock mark (owner's choice)
     const handles = this.toolOf(selected.kind).handles(selected, view);
-    if (selected.locked) {
-      if (handles[0]) drawLock(context, handles[0].x + 8, handles[0].y - 18);
-      return;
-    }
-    context.fillStyle = '#ffffff';
-    context.strokeStyle = COLOR;
+    context.fillStyle = theme().chart.background;
+    context.strokeStyle = theme().handle;
     context.lineWidth = 1.5;
     for (const handle of handles) {
       context.beginPath();
@@ -499,17 +511,4 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       context.stroke();
     }
   }
-}
-
-/** A small padlock with its top-left corner at (x, y). */
-function drawLock(context: CanvasRenderingContext2D, x: number, y: number): void {
-  context.fillStyle = 'rgba(19, 23, 34, 0.85)';
-  context.fillRect(x - 3, y - 3, 16, 18);
-  context.strokeStyle = '#d1d4dc';
-  context.fillStyle = '#d1d4dc';
-  context.lineWidth = 1.5;
-  context.beginPath();
-  context.arc(x + 5, y + 5, 3, Math.PI, 0);
-  context.stroke();
-  context.fillRect(x + 1, y + 5, 8, 7);
 }
