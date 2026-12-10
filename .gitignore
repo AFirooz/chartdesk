@@ -25,6 +25,11 @@ frontend/dist/
 # Browser-test screenshots; they can show real prices
 .playwright-mcp/
 
+# The owner's TradingView reference screenshots: another product's interface and real
+# prices, so they stay out of this public repo. PLAN.md describes what they show.
+docs/Real TradingView Screenshots/
+docs/BTCUSD2.09.png
+
 # OS and editors
 .DS_Store
 .idea/

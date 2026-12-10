@@ -46,7 +46,7 @@ Version 1 is one chart in a desktop browser with three indicators, three drawing
 | --- | --- |
 | Chart | Candlesticks, scroll back through history, live update of the last candle |
 | Price scale | Linear and logarithmic, switchable |
-| Timeframes | 1m, 5m, 15m, 1h, 4h, 1d, 1w |
+| Timeframes | 1m, 5m, 15m, 1h, 4h, 1d, 1w (the owner changed this set on 2026-12-09; see F7) |
 | Indicators | LSMA, SMMA, Ichimoku (used rarely; off by default) |
 | Drawings | Trend line, horizontal line, box |
 | Volume profile | FRVP drawn by picking a start and end on the chart. This is the feature the owner cannot do without. |
@@ -457,6 +457,7 @@ The repo is public from the first commit, so secrets and market data must never 
 **Licences and attribution**
 
 - Lightweight Charts is Apache 2.0 and requires attribution with a link to TradingView. Keep its `attributionLogo` option on, and add a `NOTICE` file with the attribution text from the library's README.
+  - **Checked** (library README and typings, v5.3.0, 2026-12-09): the licence asks for the attribution notice from `NOTICE` plus a link to https://www.tradingview.com/ on a page available to users. The logo on the chart is one way to meet the link requirement; "if you already fulfill this requirement then you can disable this attribution logo". The owner would like the logo gone. When that is done, add a visible "Charts: TradingView Lightweight Charts™" link in the app (toolbar or an About line) in the same change, and keep `NOTICE`.
 - Do not use TradingView's Advanced Charts library. It is proprietary and not offered for personal projects.
 - Our own code: MIT, unless the owner chooses otherwise (see Open items).
 - Add only dependencies with permissive licences (MIT, BSD, Apache 2.0).
@@ -502,7 +503,7 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 ## Owner's additions (2026-12-08)
 
-Five features the owner asked for after milestone 6. They come before milestones 7 to 10, in the order below. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (timeframe set; small), F2, F6 (themes; it shares the style work with F2), F3, F4, F5. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
 
 ### F1. Log scale: audit and make it correct
 
@@ -524,7 +525,8 @@ The owner: "the log scale doesn't work well with the indicators and drawings. In
   - **Known and left as the provider sends it:** Alpaca's NVDA daily bar for 2024-06-10, the first day after the 10-for-1 split, has a high of 195.95 against a close of 121.79; Alpaca's own hourly and minute bars show no such trade. It is 1.6 times the body, under the axis-fit threshold, so it shows as a long wick.
   - **Found and fixed: number format.** TradingView shows `104,250.00`; this app showed `104250.00`. One formatter now serves the axis, crosshair, legend and line labels.
   - **Same as TradingView, left alone:** log-mode axis labels are uneven values (TradingView: 72,000 / 34,000 / 24,000 / 17,000; here 70,000 / 32,500 / 14,500). The library chooses tick positions and has no option for it. The last-price label covers the tick label under it in both apps.
-  - **Not verified against TradingView** (needs a signed-in account): (1) that a trend line stays straight on screen with fixed ends when the scale is toggled, which is what this app does; (2) whether volume-profile rows are equal in price, as here (thinner towards the top in log mode), or equal on screen. The owner can settle both with one screenshot each.
+  - **Checked against the owner's TradingView screenshots** (2026-12-09, BTCUSDT 1D, in `docs/Real TradingView Screenshots/`, not committed): volume-profile rows are equal in price, so in log mode they are thinner towards the top, the same as here. Boxes and horizontal lines keep their prices in both modes, the same as here. Log-mode axis labels are uneven there too (150,000 / 135,000 / 123,000 / 111,000 / 99,000 / 91,000).
+  - **Still not verified:** that a trend line stays straight on screen with fixed ends when the scale is toggled, which is what this app does. The screenshots have no trend line.
 
 ### F2. Editable drawings
 
@@ -540,8 +542,14 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
 | Scale link | Each drawing chooses "follow chart" (default, TradingView's behaviour: straight on screen in either mode), "log" or "linear". A drawing linked to log is straight in log space, so in linear mode a trend line is drawn as a curve through the same anchors, and the reverse for one linked to linear. Extensions are computed in the linked space. |
 
 - **How to reach it:** selecting a drawing shows a small floating bar near it (colour, width, style, extend, lock, hide, settings, delete, as on TradingView); double-click opens the full settings dialog. New drawings take the last style used for that tool.
+- **Toolbar on the left, as on TradingView** (owner, 2026-12-09): the drawing tools stay in the vertical bar on the left edge, icons only. Below the tools, three actions for the current symbol's drawings:
+  - **Hide all / show all:** one toggle. It hides every drawing without changing each drawing's own hidden setting, so "show all" brings back exactly what was visible before. The state is remembered.
+  - **Delete all:** removes every drawing on the current symbol, after a confirmation that says how many. Locked drawings are kept; that is what the lock is for.
+  - These act on drawings only, not on indicators.
 - **Drawing list:** the right panel (F3) lists the current symbol's drawings with show/hide, lock and delete, so hidden drawings can be found again.
 - **Storage:** each drawing gains `style`, `hidden`, `locked`, `extend` and `scale`. Drawings saved before F2 load with defaults.
+- **Colours and themes:** a drawing or indicator line whose colour the owner has not chosen stores no colour and takes the theme's default (F6). Only an explicit choice is saved, and it survives a theme switch.
+- **Seen in the owner's own chart (`docs/BTCUSD2.09.png`, not committed) but not in F2; ask before building:** a price label at the end of a line, such as "(48451.85)"; text notes on the chart ("Support", "Major Support"); an arrow; a parallel channel (two parallel trend lines with a dotted midline).
 - **Done when:** each row of the table works on all drawing types it applies to; move, extend and the scale link have unit tests of their geometry; everything survives reload, zoom, timeframe changes and the log toggle.
 
 ### F3. Symbol list panel, with per-symbol indicators
@@ -570,6 +578,84 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
   - Export and import buttons download and upload the whole file, for backups and moving machines.
 - **Two tabs:** the last save wins. Say so in the README; do not build merging.
 - **Done when:** stopping the server, restarting it and opening the app in a different browser shows the same symbol list, drawings, indicators and notes; README says where the file is and how to back it up.
+
+### F7. Timeframe set
+
+The owner wants exactly these chart intervals: **5m, 15m, 1h, 4h, D, W, M** (2026-12-09).
+
+- **Remove 1m from the toolbar.** The backend keeps 1m bars: the volume profile is built from them.
+- **Labels:** the daily, weekly and monthly buttons read D, W and M.
+- **Add monthly.** No provider is asked for monthly bars; the bars service builds them from daily bars by calendar month in UTC, the way it builds weekly from daily.
+  - A month is not a fixed number of seconds. `Timeframe.seconds`, the bucket function, the cache's "closed bar" test and the live stream's bucket test all assume one today, and so do the frontend's steps past the last bar (drawing anchors in the future, the Ichimoku projection). Each needs a calendar-aware version for monthly.
+  - Time axis and crosshair: a monthly bar is labelled with its month and year.
+  - This changes `Timeframe` in `core/models.py`, which every provider imports. Providers keep their native lists; none gains monthly.
+- **Saved views:** a saved timeframe of 1m falls back to 5m.
+- **Done when:** the toolbar shows the seven intervals; monthly bars match the first open, highest high, lowest low, last close and summed volume of their days for every asset class, with unit tests including a partial current month; live updates move the current monthly bar; drawings and indicators work on it.
+
+### F6. Themes
+
+The owner wants to switch between looks, and likes two: the dark TradingView-like layout under "Target look", and a black-and-white one ("clean and minimal") from an older chart of theirs, `docs/BTCUSD2.09.png`.
+
+- **What a theme is:** one named set of colours and default line formats, used by the page (CSS variables), the chart (background, text, grid, crosshair, axis), the candles, and the defaults for indicator lines, drawings and the volume profile. No component keeps a colour of its own.
+- **Themes to ship:**
+
+| | Dark | Mono |
+| --- | --- | --- |
+| Background | `#14171f` | Black |
+| Text and axis | Light grey | Light grey |
+| Grid | None | None |
+| Crosshair | `#2b2e37`, dashed | Dim grey, dashed |
+| Price bars | Candles: teal up, red down | OHLC bars, all white: a vertical line from low to high, the open as a tick on the left, the close as a tick on the right |
+| Drawings by default | One accent colour | White |
+| Indicator lines by default | A colour per line | White and grey, told apart by format |
+| Volume profile | Blue and gold value area, red POC | White value area, grey outside it, white POC |
+| Last-price label | Teal or red | Teal or red, the one colour kept |
+
+- **Mono tells lines apart by format, not colour** (the owner: "to distinguish between lines, we can use different formats for them"): width (1 to 4 px), style (solid, dashed, dotted) and white against grey. Indicator defaults cycle through formats in the order added: solid 2 px white, dashed, dotted, then thin grey solid, and so on. The owner's chart uses thick solid lines for the main channel, thin solid for supports, dotted for the midline and dashed for price levels.
+- **Mono uses bars, not candles** (owner, 2026-12-09: "I want them to be bars. The direction is inferred from the open / close price on the bar. They are not candles anymore"). Up and down bars are the same white. The library has a bar series (`BarSeries`) for this. The chart, the drawings and the Ichimoku cloud are all attached to the candle series today, so a theme switch must swap the main series and re-attach them; the main series type becomes part of the theme.
+- **Switching:** a control in the toolbar; the choice is remembered. Everything restyles at once, without a reload and without moving the view.
+- **Explicit choices win:** a line or drawing the owner gave a colour keeps it in every theme; everything left on its default follows the theme (see F2, "Colours and themes").
+- **Done when:** both themes can be switched back and forth with nothing left in the other theme's colours; saved drawings and indicators look right in both; README shows a screenshot of each.
+
+### Target look: the owner's TradingView layout
+
+The owner's screenshots (2026-12-09) show the interface this app should grow towards: "This UI is what we are aiming for", to some extent, and not yet. Nothing here is scheduled except the colours, which become the Dark theme in F6; use the rest when a feature touches the same area (F2 for the drawing toolbar and profile style, F3 for the right panel). Do not copy TradingView's logo, name or icons; match the layout and behaviour.
+
+**Chart area**
+
+- No visible grid lines. Candles teal and red.
+- **Colours the owner asked for** (measured from the screenshots, 2026-12-09; the owner finds this app's "too bright and distracting"):
+  - Background `#14171f`, a neutral near-black. This app uses `#131722`, about as dark but bluer.
+  - Crosshair: a 1 px dashed line (5 px on, 6 px off) in `#2b2e37`, barely lighter than the background. This app uses the library's default `#758696`, which is far brighter.
+  - This app also draws grid lines in `#1e222d`; the target has none.
+- Top-left legend in one line: symbol name, timeframe and exchange ("Bitcoin / TetherUS · 1D · Binance"), a market-status pill ("Open"), then the day's change and percent in green or red. Under it the indicator legend, collapsible to a count ("⌄ 2").
+- Price axis: thousands separators and two decimals; major round levels in bold; the last-price label also shows the time left in the current bar (`07:31:31`). Small "A" (auto) and "L" (log) toggles at the bottom-right corner of the axis, in place of a toolbar button.
+- Horizontal lines carry their price in a coloured label on the axis, in the line's own colour.
+- Bottom bar: range buttons (1D, 5D, 1M, 3M, 6M, YTD, 1Y, 5Y, All), a go-to-date button, and the clock with the time zone on the right.
+
+**Left drawing toolbar** (icons only, top to bottom): cursor, trend-line group, horizontal-line group, patterns, measure and prediction tools, brush, text, then ruler and zoom, then magnet (snap to candle prices), keep-drawing mode, lock all drawings, hide all drawings, delete all. F2 covers lock and hide per drawing; "lock all", "hide all" and the magnet are the natural additions.
+
+**Right panel** (F3): a named symbol list with a menu to switch lists and an add button; columns Symbol, Last, Chg, Chg%; an icon and a coloured flag per row; the current symbol outlined; changes coloured green or red. Below the list, a detail area for the selected symbol. The panel collapses with a small handle on its left edge. (Last and Chg need quotes for every row; F3 leaves them out until the owner asks.)
+
+**Volume profile, the owner's settings** (the FRVP dialog has tabs Inputs, Style, Coordinates, Visibility):
+
+| Setting | Owner's value | This app today |
+| --- | --- | --- |
+| Rows layout / row size | Number of rows, 32 | Number of rows, 24 |
+| Volume | Up/Down | Up/Down |
+| Value area volume | 70 | 70 |
+| Extend right | Off | Not available |
+| Values (numbers on rows) | Off | Not available |
+| Width (% of the box) / placement | 30, left | 30, left |
+| Value area up / down | Blue / gold, solid | Green / red, 60% opaque |
+| Up / down outside the value area | Dark navy / dark grey, nearly transparent | Green / red, 25% opaque |
+| VAH and VAL | On, grey dotted lines across the box | On, thin solid lines |
+| POC | On, red solid line across the box | On, amber solid line |
+| Developing POC, developing VA | Off | Not available |
+| Histogram box | Nearly transparent | Faint blue-grey fill, edge lines |
+| Label | None | "1d bars" above the box |
+
+When F2 gives drawings a style dialog, make these the volume profile's defaults: 32 rows, blue and gold value area, muted rows outside it, red POC, dotted VAH and VAL.
 
 ## Testing
 
