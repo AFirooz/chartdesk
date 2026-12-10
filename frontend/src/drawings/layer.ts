@@ -18,6 +18,7 @@ import type {
 } from 'lightweight-charts';
 import type { AssetClass, Bar } from '../api/client';
 import { formatPrice } from '../chart/price';
+import { fixedStep, type Step } from '../chart/step';
 import { boxTool } from './box';
 import { ProfileCache, createFrvpTool } from './frvp';
 import { COLOR, indexToTime, timeToIndex, type Pixel, type Tool, type View } from './geometry';
@@ -36,13 +37,14 @@ export type ToolName = 'select' | DrawingKind;
 type Tools = { [K in DrawingKind]: Tool<Extract<Drawing, { kind: K }>> };
 
 const HANDLE_RADIUS = 4;
+const NO_STEP = fixedStep(60); // before the first bars arrive
 const HANDLE_GRAB = 8;
 
 export interface DrawingContext {
   assetClass: AssetClass;
   symbol: string;
   bars: Bar[];
-  step: number; // timeframe in seconds
+  step: Step; // moves by the chart's bars
   precision: number;
 }
 
@@ -172,7 +174,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 
   private view(): View {
     const timeScale = this.chart.timeScale();
-    const { bars, step } = this.context ?? { bars: [], step: 60 };
+    const { bars, step } = this.context ?? { bars: [], step: NO_STEP };
     return {
       x: (time) => timeScale.logicalToCoordinate(timeToIndex(bars, step, time) as Logical),
       y: (price) => this.candles.priceToCoordinate(price),
@@ -186,8 +188,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     return this.tools[kind] as unknown as Tool<Drawing>;
   }
 
-  private get step(): number {
-    return this.context?.step ?? 60;
+  private get step(): Step {
+    return this.context?.step ?? NO_STEP;
   }
 
   private position(event: MouseEvent): Pixel {

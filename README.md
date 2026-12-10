@@ -6,7 +6,7 @@ drag-to-draw fixed range volume profile.
 
 ![BTC/USD daily chart in demo mode, with made-up prices](docs/screenshot.png)
 
-**Status: milestone 6 of 10.** The chart, symbol search, seven timeframes, the
+**Status: milestone 6 of 10.** The chart, symbol search, seven timeframes (5m, 15m, 1h, 4h, D, W, M), the
 log scale, history scrolling, three indicators, three drawing tools, the fixed
 range volume profile and live updates work on Coinbase (crypto) and Alpaca
 (stocks) data. OANDA, Schwab and FOREX.com are not built yet. The full plan is in [PLAN.md](PLAN.md).
@@ -52,7 +52,8 @@ and show/hide switch. Sources are open, high, low, close, hl2, hlc3 and ohlc4.
   chart loads 7 lengths of extra bars for it (1,400 for SMMA 200). On a symbol
   with less history than that, early values differ from a chart that has more.
 - The Ichimoku cloud is projected past the last bar by stepping the timeframe,
-  which ignores nights and weekends on stocks and FX.
+  which ignores nights and weekends on stocks and FX. On M it steps by calendar
+  month.
 
 ## Drawings
 
@@ -196,14 +197,16 @@ Where a provider's real behaviour differs from PLAN.md, or limits what the app s
 
 - **Volume is Coinbase's only**, roughly 5% of global spot trading. A volume
   profile built on it shows where Coinbase traded, not the whole market.
-- Native timeframes are 1m, 5m, 15m, 1h and 1d. The app builds 4h from 1h and 1w
-  from 1d. Weekly bars start on Monday 00:00 UTC.
+- Native timeframes are 1m, 5m, 15m, 1h and 1d. The app builds 4h from 1h, and
+  W and M from 1d. Weekly bars start on Monday 00:00 UTC; monthly bars on the 1st
+  of the month, 00:00 UTC.
+- 1m is not on the toolbar; the volume profile still uses 1m bars.
 - Candles for intervals with no trades are missing, not zero-filled. Thin pairs
   show gaps.
 - `start` and `end` must be sent as ISO 8601 strings. Epoch numbers before about
   2001 are rejected with `400 Invalid start`.
 - At most 300 candles per request and 10 requests per second, so the first load
-  of a long range takes a few seconds (1w is about 15 requests). Closed bars are
+  of a long range takes a few seconds (W or M: about 2 s, 17 requests). Closed bars are
   then kept in memory until the backend restarts.
 - Live bars are built from the public WebSocket feed's `matches` channel (one
   message per trade), starting from the current REST candle. Trades in the

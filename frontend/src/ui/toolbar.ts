@@ -1,11 +1,12 @@
 // The top toolbar: asset class, symbol search, timeframes, log toggle, data-source label.
 
 import {
-  TIMEFRAMES,
+  CHART_TIMEFRAMES,
+  TIMEFRAME_LABELS,
   type AssetClass,
   type AssetClassInfo,
   type Instrument,
-  type Timeframe,
+  type ChartTimeframe,
 } from '../api/client';
 import type { LiveMode } from '../chart/live';
 import { SymbolSearch } from './search';
@@ -25,7 +26,7 @@ export interface ToolbarHandlers {
   onAddIndicator(type: string): void;
   onAssetClass(assetClass: AssetClass): void;
   onInstrument(instrument: Instrument): void;
-  onTimeframe(timeframe: Timeframe): void;
+  onTimeframe(timeframe: ChartTimeframe): void;
   onLogScale(on: boolean): void;
 }
 
@@ -33,7 +34,7 @@ export class Toolbar {
   private readonly classSelect = document.createElement('select');
   private readonly search: SymbolSearch;
   private readonly name = document.createElement('span');
-  private readonly timeframeButtons = new Map<Timeframe, HTMLButtonElement>();
+  private readonly timeframeButtons = new Map<ChartTimeframe, HTMLButtonElement>();
   private readonly logButton = document.createElement('button');
   private readonly source = document.createElement('span');
   private readonly live = document.createElement('span');
@@ -53,9 +54,9 @@ export class Toolbar {
 
     const timeframes = document.createElement('div');
     timeframes.className = 'group';
-    for (const timeframe of TIMEFRAMES) {
+    for (const timeframe of CHART_TIMEFRAMES) {
       const button = document.createElement('button');
-      button.textContent = timeframe;
+      button.textContent = TIMEFRAME_LABELS[timeframe];
       button.addEventListener('click', () => handlers.onTimeframe(timeframe));
       this.timeframeButtons.set(timeframe, button);
       timeframes.append(button);
@@ -122,7 +123,7 @@ export class Toolbar {
           : '';
   }
 
-  setTimeframe(timeframe: Timeframe): void {
+  setTimeframe(timeframe: ChartTimeframe): void {
     for (const [value, button] of this.timeframeButtons) {
       button.classList.toggle('active', value === timeframe);
     }

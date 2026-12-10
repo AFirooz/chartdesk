@@ -1,6 +1,7 @@
 // Pure helpers shared by the drawing tools: time <-> bar index, and hit distances.
 
 import type { Bar } from '../api/client';
+import type { Step } from '../chart/step';
 import type { Anchor } from './store';
 
 /** What a tool needs to turn data coordinates into pixels. null = cannot be placed. */
@@ -21,12 +22,12 @@ export interface Pixel {
 export interface Tool<D> {
   /** Clicks needed to create one. */
   clicks: 1 | 2;
-  /** `step` is the chart's timeframe in seconds. */
-  create(id: string, anchors: Anchor[], step: number): D;
+  /** `step` moves by the chart's bars. */
+  create(id: string, anchors: Anchor[], step: Step): D;
   /** Grab points, in a fixed order. */
   handles(drawing: D, view: View): Pixel[];
   /** The drawing with one handle moved to a new anchor. */
-  moveHandle(drawing: D, handle: number, to: Anchor, step: number): D;
+  moveHandle(drawing: D, handle: number, to: Anchor, step: Step): D;
   hit(drawing: D, view: View, at: Pixel): boolean;
   draw(context: CanvasRenderingContext2D, drawing: D, view: View): void;
 }
@@ -39,13 +40,13 @@ export const COLOR = '#00bcd4';
  * stepping the timeframe, so the result can be negative or past the last bar.
  * A time inside a gap (a closed market) belongs to the bar before the gap.
  */
-export function timeToIndex(bars: Bar[], step: number, time: number): number {
+export function timeToIndex(bars: Bar[], step: Step, time: number): number {
   const count = bars.length;
   if (count === 0) return 0;
   const first = bars[0]!.time;
   const last = bars[count - 1]!.time;
-  if (time >= last) return count - 1 + Math.floor((time - last) / step);
-  if (time < first) return -Math.ceil((first - time) / step);
+  if (time >= last) return count - 1 + Math.floor(step.between(last, time));
+  if (time < first) return -Math.ceil(step.between(time, first));
   let low = 0;
   let high = count - 1;
   while (low < high) {
@@ -57,12 +58,12 @@ export function timeToIndex(bars: Bar[], step: number, time: number): number {
 }
 
 /** The open time of the bar at `index`; the inverse of timeToIndex on bar times. */
-export function indexToTime(bars: Bar[], step: number, index: number): number {
+export function indexToTime(bars: Bar[], step: Step, index: number): number {
   const count = bars.length;
   if (count === 0) return 0;
   const i = Math.round(index);
-  if (i >= count) return bars[count - 1]!.time + (i - count + 1) * step;
-  if (i < 0) return bars[0]!.time + i * step;
+  if (i >= count) return step.add(bars[count - 1]!.time, i - count + 1);
+  if (i < 0) return step.add(bars[0]!.time, i);
   return bars[i]!.time;
 }
 

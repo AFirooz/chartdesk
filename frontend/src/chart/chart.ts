@@ -17,7 +17,7 @@ import { fetchBars, type AssetClass, type Bar, type Instrument, type Timeframe }
 import { fitWithoutSpikes } from './autoscale';
 import { LiveFeed, mergeBar, type LiveMode } from './live';
 import { formatPrice } from './price';
-import { formatCrosshair, formatTick, type TickKind } from './time';
+import { crosshairKind, formatCrosshair, formatTick, type CrosshairKind, type TickKind } from './time';
 
 const LOAD_MORE_WHEN_BARS_LEFT = 150; // fetch older bars when this few remain off-screen
 const INITIAL_VISIBLE_BARS = 200;
@@ -65,7 +65,7 @@ export class Chart {
   private bars: Bar[] = [];
   private hasMore = false;
   private loadingOlder = false;
-  private dateOnly = false;
+  private crosshair: CrosshairKind = 'time';
   // Bumped on every show(); responses from an earlier symbol or timeframe are dropped.
   private generation = 0;
   private current?: { assetClass: AssetClass; symbol: string; timeframe: Timeframe };
@@ -96,7 +96,7 @@ export class Chart {
           formatTick(time as number, TICK_KINDS[type]),
       },
       localization: {
-        timeFormatter: (time: Time) => formatCrosshair(time as number, this.dateOnly),
+        timeFormatter: (time: Time) => formatCrosshair(time as number, this.crosshair),
       },
     });
     this.candles = this.api.addSeries(CandlestickSeries, {
@@ -134,7 +134,7 @@ export class Chart {
     this.current = { assetClass, symbol: response.instrument.symbol, timeframe };
     this.bars = response.bars;
     this.hasMore = response.has_more;
-    this.dateOnly = timeframe === '1d' || timeframe === '1w';
+    this.crosshair = crosshairKind(timeframe);
     const precision = response.instrument.price_precision;
     this.candles.applyOptions({
       priceFormat: {

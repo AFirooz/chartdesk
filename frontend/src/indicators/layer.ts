@@ -13,6 +13,7 @@ import {
 } from 'lightweight-charts';
 import type { Bar } from '../api/client';
 import { formatPrice } from '../chart/price';
+import { fixedStep, type Step } from '../chart/step';
 import { CloudPrimitive } from './cloud';
 import type { LineStyleName, Point } from './common';
 import {
@@ -48,7 +49,7 @@ export class IndicatorLayer {
   private instances: Instance[] = loadInstances();
   private readonly drawn = new Map<string, Drawn>();
   private bars: Bar[] = [];
-  private step = 60;
+  private step: Step = fixedStep(60);
 
   constructor(
     private readonly chart: IChartApi,
@@ -121,8 +122,8 @@ export class IndicatorLayer {
     return { lead, future };
   }
 
-  /** New bars from the chart. `step` is the timeframe in seconds. */
-  setData(bars: Bar[], step: number, precision: number): void {
+  /** New bars from the chart. `step` moves by the chart's bars. */
+  setData(bars: Bar[], step: Step, precision: number): void {
     this.bars = bars;
     this.step = step;
     this.precision = precision;

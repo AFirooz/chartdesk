@@ -2,6 +2,7 @@
 // definition shape the settings dialog and the chart layer are built on.
 
 import type { Bar } from '../api/client';
+import type { Step } from '../chart/step';
 
 export const SOURCES = ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4'] as const;
 export type Source = (typeof SOURCES)[number];
@@ -69,8 +70,8 @@ export interface IndicatorDef {
   warmup?(inputs: Inputs): number;
   /** Short text for the legend, e.g. "LSMA 25 close". */
   title(inputs: Inputs): string;
-  /** One series of points per line key. `step` is the timeframe in seconds. */
-  compute(bars: Bar[], inputs: Inputs, step: number): Record<string, Point[]>;
+  /** One series of points per line key. `step` moves by the chart's bars. */
+  compute(bars: Bar[], inputs: Inputs, step: Step): Record<string, Point[]>;
 }
 
 export function line(color: string, width: LineSettings['width'] = 1): LineSettings {

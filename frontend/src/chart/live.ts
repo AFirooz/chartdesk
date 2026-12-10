@@ -1,13 +1,7 @@
 // Live updates of the last bar: the backend's stream, or polling when it fails.
 
-import {
-  TIMEFRAME_SECONDS,
-  fetchBars,
-  openStream,
-  type AssetClass,
-  type Bar,
-  type Timeframe,
-} from '../api/client';
+import { fetchBars, openStream, type AssetClass, type Bar, type Timeframe } from '../api/client';
+import { stepOf } from './step';
 
 const POLL_MS = 5000;
 const RETRY_STREAM_MS = 60_000; // while polling, try the stream again this often
@@ -116,7 +110,7 @@ export class LiveFeed {
     const last = this.lastTime();
     // Enough bars to cover the time since the newest one, e.g. after the laptop slept.
     const behind =
-      last === undefined ? 2 : Math.ceil((Date.now() / 1000 - last) / TIMEFRAME_SECONDS[timeframe]) + 2;
+      last === undefined ? 2 : Math.ceil(stepOf(timeframe).between(last, Date.now() / 1000)) + 2;
     const limit = Math.min(Math.max(behind, 2), MAX_BARS_PER_REQUEST);
     try {
       const response = await fetchBars(assetClass, symbol, timeframe, undefined, limit);

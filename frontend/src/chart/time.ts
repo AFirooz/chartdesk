@@ -2,8 +2,10 @@
 //
 // Clock times are shown in the browser's zone. Dates on the time axis are UTC dates:
 // the library places its day, month and year marks on UTC boundaries, so a local
-// date there would read "Nov" on the mark where December starts. Daily and weekly
-// bars are labelled with their UTC date for the same reason.
+// date there would read "Nov" on the mark where December starts. Daily, weekly and
+// monthly bars are labelled with their UTC date for the same reason.
+
+import type { Timeframe } from '../api/client';
 
 export type TickKind = 'year' | 'month' | 'day' | 'time';
 
@@ -46,12 +48,21 @@ export function formatTick(time: number, kind: TickKind, timeZone?: string): str
   return p.day!;
 }
 
+/** How much of a bar's time the crosshair shows. */
+export type CrosshairKind = 'time' | 'date' | 'month';
+
+export function crosshairKind(timeframe: Timeframe): CrosshairKind {
+  if (timeframe === '1mo') return 'month';
+  return timeframe === '1d' || timeframe === '1w' ? 'date' : 'time';
+}
+
 /**
- * The crosshair label: "Mon 7 Dec 2026 16:00" in local time, or the UTC date
- * "Mon 7 Dec 2026" when `dateOnly` (1d and 1w bars).
+ * The crosshair label: "Mon 7 Dec 2026 16:00" in local time for intraday bars, the
+ * UTC date "Mon 7 Dec 2026" for daily and weekly bars, "Dec 2026" for monthly ones.
  */
-export function formatCrosshair(time: number, dateOnly: boolean, timeZone?: string): string {
-  const p = parts(time, dateOnly ? 'UTC' : timeZone);
+export function formatCrosshair(time: number, kind: CrosshairKind, timeZone?: string): string {
+  const p = parts(time, kind === 'time' ? timeZone : 'UTC');
+  if (kind === 'month') return `${p.month} ${p.year}`;
   const date = `${p.weekday} ${p.day} ${p.month} ${p.year}`;
-  return dateOnly ? date : `${date} ${p.hour}:${p.minute}`;
+  return kind === 'date' ? date : `${date} ${p.hour}:${p.minute}`;
 }

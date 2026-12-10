@@ -1,5 +1,7 @@
 """API routes against the fake provider. No network."""
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -204,7 +206,7 @@ def test_stream_reports_a_provider_failure():
 # --- Alpaca through the whole stack (made-up responses) ----------------------
 
 
-@pytest.mark.parametrize("timeframe", ["1m", "1h", "4h", "1d", "1w"])
+@pytest.mark.parametrize("timeframe", ["1m", "1h", "4h", "1d", "1w", "1mo"])
 def test_alpaca_stocks_through_the_api(timeframe):
     from backend.tests import alpaca_mock
 
@@ -218,5 +220,7 @@ def test_alpaca_stocks_through_the_api(timeframe):
     assert body["instrument"]["session"] == "exchange"
     times = [b["time"] for b in body["bars"]]
     assert len(times) == 50 and times == sorted(set(times))
-    if timeframe in ("1d", "1w"):
+    if timeframe == "1mo":
+        assert all(time.gmtime(t)[2:6] == (1, 0, 0, 0) for t in times)  # 1st, 00:00 UTC
+    if timeframe in ("1d", "1w", "1mo"):
         assert all(t % 86400 == 0 for t in times)  # dates at 00:00 UTC

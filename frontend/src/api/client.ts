@@ -2,16 +2,19 @@
 
 export type AssetClass = 'equity' | 'fx' | 'crypto';
 
-export const TIMEFRAMES = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'] as const;
-export type Timeframe = (typeof TIMEFRAMES)[number];
-export const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
-  '1m': 60,
-  '5m': 300,
-  '15m': 900,
-  '1h': 3600,
-  '4h': 14400,
-  '1d': 86400,
-  '1w': 604800,
+/** Every timeframe the backend knows. 1m is used by the volume profile, not the toolbar. */
+export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1d' | '1w' | '1mo';
+/** The chart's intervals, in toolbar order (the owner's set, PLAN.md F7). */
+export const CHART_TIMEFRAMES = ['5m', '15m', '1h', '4h', '1d', '1w', '1mo'] as const;
+export type ChartTimeframe = (typeof CHART_TIMEFRAMES)[number];
+export const TIMEFRAME_LABELS: Record<ChartTimeframe, string> = {
+  '5m': '5m',
+  '15m': '15m',
+  '1h': '1h',
+  '4h': '4h',
+  '1d': 'D',
+  '1w': 'W',
+  '1mo': 'M',
 };
 
 export interface Instrument {

@@ -46,7 +46,7 @@ Version 1 is one chart in a desktop browser with three indicators, three drawing
 | --- | --- |
 | Chart | Candlesticks, scroll back through history, live update of the last candle |
 | Price scale | Linear and logarithmic, switchable |
-| Timeframes | 1m, 5m, 15m, 1h, 4h, 1d, 1w (the owner changed this set on 2026-12-09; see F7) |
+| Timeframes | 5m, 15m, 1h, 4h, D, W, M (the owner's set, 2026-12-09; see F7). 1m stays in the backend for the volume profile. |
 | Indicators | LSMA, SMMA, Ichimoku (used rarely; off by default) |
 | Drawings | Trend line, horizontal line, box |
 | Volume profile | FRVP drawn by picking a start and end on the chart. This is the feature the owner cannot do without. |
@@ -503,7 +503,7 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 ## Owner's additions (2026-12-08)
 
-Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (timeframe set; small), F2, F6 (themes; it shares the style work with F2), F3, F4, F5. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2, F6 (themes; it shares the style work with F2), F3, F4, F5. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
 
 ### F1. Log scale: audit and make it correct
 
@@ -591,6 +591,12 @@ The owner wants exactly these chart intervals: **5m, 15m, 1h, 4h, D, W, M** (202
   - This changes `Timeframe` in `core/models.py`, which every provider imports. Providers keep their native lists; none gains monthly.
 - **Saved views:** a saved timeframe of 1m falls back to 5m.
 - **Done when:** the toolbar shows the seven intervals; monthly bars match the first open, highest high, lowest low, last close and summed volume of their days for every asset class, with unit tests including a partial current month; live updates move the current monthly bar; drawings and indicators work on it.
+- **As built (2026-12-10):**
+  - Backend value `1mo` (`Timeframe.MO1`); `Timeframe.fixed` is false for it, and `seconds` is 31 days, used only to size requests. `bucket_start` and `bucket_end` in `backend/services/bars.py` give calendar boundaries; `base_timeframe` builds months from the coarsest native timeframe that divides a day (1d on Coinbase and Alpaca). The live monthly bar is the closed days of the month plus the live day.
+  - Paging: one window asks for at most 5,000 base bars, and a gap of 7 days or more before a window's first bar ends history (the same rule as 7 empty days). Without this, Coinbase monthly fetched 68 empty pages back to 1970 (8 s cold); now 2 s, and weekly no longer fetches a second, empty window.
+  - Frontend: `frontend/src/chart/step.ts` replaces the timeframe-in-seconds number. `Step.add` and `Step.between` place times past the loaded bars (drawing anchors, the FRVP end, the Ichimoku projection, the polling catch-up) by calendar month on M.
+  - Crosshair on M reads "Nov 2025"; D and W keep the UTC date.
+  - Checked live: BTC/USD 138 months from 2015-07, NVDA 132 from 2016-01; BTC/USD November 2026 equals its 30 days; the 1mo stream moves the December bar for BTC/USD and AAPL.
 
 ### F6. Themes
 

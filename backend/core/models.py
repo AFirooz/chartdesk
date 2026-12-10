@@ -20,10 +20,19 @@ class Timeframe(StrEnum):
     H4 = "4h"
     D1 = "1d"
     W1 = "1w"
+    MO1 = "1mo"  # calendar month in UTC; no provider serves it, the bars service builds it
 
     @property
     def seconds(self) -> int:
+        """Bar length. For 1mo, the longest month (31 days): an upper bound for sizing
+        requests only. Month bars start and end on calendar boundaries; use
+        `bucket_start` and `bucket_end` in `backend/services/bars.py`."""
         return _SECONDS[self]
+
+    @property
+    def fixed(self) -> bool:
+        """Whether every bar is exactly `seconds` long."""
+        return self is not Timeframe.MO1
 
 
 _SECONDS = {
@@ -34,6 +43,7 @@ _SECONDS = {
     Timeframe.H4: 14400,
     Timeframe.D1: 86400,
     Timeframe.W1: 604800,
+    Timeframe.MO1: 31 * 86400,
 }
 
 

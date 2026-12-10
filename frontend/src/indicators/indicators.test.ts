@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bar } from '../api/client';
+import { MONTH_STEP, fixedStep } from '../chart/step';
 import { ichimoku } from './ichimoku';
 import { lsma } from './lsma';
 import { smma } from './smma';
@@ -85,7 +86,7 @@ describe('smma', () => {
 describe('ichimoku', () => {
   // [high, low, close] per one-minute bar
   const data = bars([10, 8, 9], [12, 9, 11], [11, 7, 8], [14, 10, 13], [13, 11, 12]);
-  const out = ichimoku(data, { conversion: 2, base: 3, spanB: 4, displacement: 3 }, 60);
+  const out = ichimoku(data, { conversion: 2, base: 3, spanB: 4, displacement: 3 }, fixedStep(60));
 
   it('tenkan and kijun are range midpoints on their own bars', () => {
     expect(out.tenkan).toEqual([
@@ -122,14 +123,22 @@ describe('ichimoku', () => {
   });
 
   it('is flat on a flat series and empty on no bars', () => {
-    const flat = ichimoku(bars(5, 5, 5, 5, 5, 5), { conversion: 2, base: 3, spanB: 4, displacement: 2 }, 60);
+    const flat = ichimoku(bars(5, 5, 5, 5, 5, 5), { conversion: 2, base: 3, spanB: 4, displacement: 2 }, fixedStep(60));
     for (const points of Object.values(flat)) expect(new Set(values(points))).toEqual(new Set([5]));
     expect(flat.spanB.at(-1)!.time).toBe(360); // one bar past the last (300)
-    expect(ichimoku([], { conversion: 9, base: 26, spanB: 52, displacement: 26 }, 60).spanA).toEqual([]);
+    expect(ichimoku([], { conversion: 9, base: 26, spanB: 52, displacement: 26 }, fixedStep(60)).spanA).toEqual([]);
   });
 
   it('steps future times by the timeframe', () => {
-    const day = ichimoku(data, { conversion: 2, base: 3, spanB: 4, displacement: 3 }, 86400);
+    const day = ichimoku(data, { conversion: 2, base: 3, spanB: 4, displacement: 3 }, fixedStep(86400));
     expect(times(day.spanB)).toEqual([240 + 86400, 240 + 2 * 86400]);
+  });
+
+  it('steps future times by calendar month on monthly bars', () => {
+    const jan = Date.UTC(2024, 0, 1) / 1000;
+    const monthly = data.map((bar, i) => ({ ...bar, time: MONTH_STEP.add(jan, i) }));
+    const out = ichimoku(monthly, { conversion: 2, base: 3, spanB: 4, displacement: 3 }, MONTH_STEP);
+    const last = monthly.at(-1)!.time;
+    expect(times(out.spanB).slice(-2)).toEqual([MONTH_STEP.add(last, 1), MONTH_STEP.add(last, 2)]);
   });
 });

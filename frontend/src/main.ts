@@ -2,13 +2,14 @@
 
 import {
   ApiError,
-  TIMEFRAMES,
-  TIMEFRAME_SECONDS,
+  CHART_TIMEFRAMES,
+  TIMEFRAME_LABELS,
   fetchAssetClasses,
   type AssetClass,
   type AssetClassInfo,
-  type Timeframe,
+  type ChartTimeframe,
 } from './api/client';
+import { stepOf } from './chart/step';
 import { Chart } from './chart/chart';
 import { DrawingLayer } from './drawings/layer';
 import { IndicatorLayer } from './indicators/layer';
@@ -29,7 +30,7 @@ const FIRST_SYMBOL: Record<AssetClass, string> = {
 interface View {
   assetClass: AssetClass;
   symbols: Partial<Record<AssetClass, string>>; // last symbol per asset class
-  timeframe: Timeframe;
+  timeframe: ChartTimeframe;
   logScale: boolean;
 }
 
@@ -39,7 +40,8 @@ function loadView(): View {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<View>;
     const view = { ...fallback, ...saved };
     if (!(view.assetClass in FIRST_SYMBOL)) view.assetClass = fallback.assetClass;
-    if (!TIMEFRAMES.includes(view.timeframe)) view.timeframe = fallback.timeframe;
+    if ((view.timeframe as string) === '1m') view.timeframe = '5m'; // 1m left the toolbar
+    if (!CHART_TIMEFRAMES.includes(view.timeframe)) view.timeframe = fallback.timeframe;
     return view;
   } catch {
     return fallback;
@@ -74,7 +76,7 @@ drawings.onEdit = (drawing) => {
 };
 
 chart.onData = ({ assetClass, bars, timeframe, instrument }) => {
-  const step = TIMEFRAME_SECONDS[timeframe];
+  const step = stepOf(timeframe);
   const precision = instrument.price_precision;
   indicators.setData(bars, step, precision);
   drawings.setContext({ assetClass, symbol: instrument.symbol, bars, step, precision });
@@ -133,7 +135,7 @@ async function show(): Promise<void> {
     if (request !== latest) return;
     view.symbols[view.assetClass] = instrument.symbol;
     toolbar.setInstrument(instrument);
-    document.title = `${instrument.symbol} ${view.timeframe}`;
+    document.title = `${instrument.symbol} ${TIMEFRAME_LABELS[view.timeframe]}`;
     status(null);
     save();
   } catch (error) {

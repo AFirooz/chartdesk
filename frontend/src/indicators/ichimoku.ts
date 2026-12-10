@@ -5,6 +5,7 @@
 // computed on, and Chikou `displacement - 1` bars back.
 
 import type { Bar } from '../api/client';
+import type { Step } from '../chart/step';
 import { line, type IndicatorDef, type Point } from './common';
 
 export interface IchimokuParams {
@@ -37,16 +38,16 @@ function midpoints(bars: Bar[], length: number): number[] {
 }
 
 /**
- * `step` is the timeframe in seconds. Times past the last bar are made by stepping
+ * `step` moves by the chart's bars. Times past the last bar are made by stepping
  * from it, which ignores market closures; acceptable for a projected cloud.
  */
-export function ichimoku(bars: Bar[], params: IchimokuParams, step: number): IchimokuResult {
+export function ichimoku(bars: Bar[], params: IchimokuParams, step: Step): IchimokuResult {
   const result: IchimokuResult = { tenkan: [], kijun: [], spanA: [], spanB: [], chikou: [] };
   const shift = params.displacement - 1;
   const count = bars.length;
   if (count === 0) return result;
   const timeAt = (index: number): number =>
-    index < count ? bars[index]!.time : bars[count - 1]!.time + (index - count + 1) * step;
+    index < count ? bars[index]!.time : step.add(bars[count - 1]!.time, index - count + 1);
 
   const tenkanValues = midpoints(bars, params.conversion);
   const kijunValues = midpoints(bars, params.base);

@@ -92,6 +92,24 @@ async def test_4h_combines_closed_hours_in_the_bucket_with_the_live_hour():
     ]
 
 
+async def test_monthly_combines_closed_days_with_the_live_day():
+    day = 86400
+    feb = DAY0 + 31 * day
+    history = [bar(DAY0 - day, 1, 1, 1, 1), bar(DAY0, 10, 12, 9, 11, v=2)]  # 31 Dec is last month
+    provider = ScriptedProvider(history)
+    provider.native_timeframes = frozenset({Timeframe.H1, Timeframe.D1})
+    svc = BarsService(Registry({AssetClass.CRYPTO: provider}), clock=lambda: DAY0 + day + 60)
+    stream = svc.stream(AssetClass.CRYPTO, "BTC/USD", Timeframe.MO1)
+    for item in [
+        bar(DAY0 + day, 11, 15, 8, 14, v=3),  # the live 2 January
+        bar(feb, 20, 21, 19, 20, v=5),  # 1 February starts the next month
+    ]:
+        provider.queue.put_nowait(item)
+    got = [await anext(stream) for _ in range(2)]
+    await stream.aclose()
+    assert got == [bar(DAY0, 10, 15, 8, 14, v=5), bar(feb, 20, 21, 19, 20, v=5)]
+
+
 async def test_two_clients_share_one_upstream_closed_when_the_last_leaves():
     provider = ScriptedProvider()
     hub = StreamHub(service(provider))

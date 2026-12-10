@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bar } from '../api/client';
+import { MONTH_STEP, fixedStep } from '../chart/step';
 import { boxTool } from './box';
 import { ProfileCache, createFrvpTool, histogramWidth } from './frvp';
 import { distanceToSegment, indexToTime, timeToIndex, type View } from './geometry';
@@ -8,44 +9,72 @@ import { lineTool } from './line';
 import { parseDrawings } from './store';
 
 const HOUR = 3600;
+const STEP = fixedStep(HOUR);
 const bar = (time: number): Bar => ({ time, open: 1, high: 1, low: 1, close: 1, volume: 0 });
 // Hourly bars 0h..4h, then a gap (closed market), then 10h and 11h.
 const bars = [0, 1, 2, 3, 4, 10, 11].map((h) => bar(h * HOUR));
 
 describe('timeToIndex', () => {
   it('finds the bar that contains the time', () => {
-    expect(timeToIndex(bars, HOUR, 0)).toBe(0);
-    expect(timeToIndex(bars, HOUR, 2 * HOUR)).toBe(2);
-    expect(timeToIndex(bars, HOUR, 2 * HOUR + 1800)).toBe(2); // a finer timeframe's anchor
-    expect(timeToIndex(bars, HOUR, 11 * HOUR)).toBe(6);
+    expect(timeToIndex(bars, STEP, 0)).toBe(0);
+    expect(timeToIndex(bars, STEP, 2 * HOUR)).toBe(2);
+    expect(timeToIndex(bars, STEP, 2 * HOUR + 1800)).toBe(2); // a finer timeframe's anchor
+    expect(timeToIndex(bars, STEP, 11 * HOUR)).toBe(6);
   });
 
   it('puts a time inside a gap on the bar before the gap', () => {
-    expect(timeToIndex(bars, HOUR, 7 * HOUR)).toBe(4);
+    expect(timeToIndex(bars, STEP, 7 * HOUR)).toBe(4);
   });
 
   it('steps the timeframe outside the loaded bars', () => {
-    expect(timeToIndex(bars, HOUR, 13 * HOUR)).toBe(8); // two bars past the last
-    expect(timeToIndex(bars, HOUR, -3 * HOUR)).toBe(-3);
-    expect(timeToIndex(bars, HOUR, -1)).toBe(-1);
+    expect(timeToIndex(bars, STEP, 13 * HOUR)).toBe(8); // two bars past the last
+    expect(timeToIndex(bars, STEP, -3 * HOUR)).toBe(-3);
+    expect(timeToIndex(bars, STEP, -1)).toBe(-1);
   });
 
   it('is 0 with no bars', () => {
-    expect(timeToIndex([], HOUR, 123)).toBe(0);
+    expect(timeToIndex([], STEP, 123)).toBe(0);
+  });
+});
+
+describe('monthly bars', () => {
+  const month = (y: number, m: number): number => Date.UTC(y, m, 1) / 1000;
+  // Nov 2023 to Feb 2024: months of 30, 31, 31 and 29 days.
+  const months = [month(2023, 10), month(2023, 11), month(2024, 0), month(2024, 1)].map(bar);
+
+  it('steps by calendar month past the last bar and before the first', () => {
+    expect(indexToTime(months, MONTH_STEP, 4)).toBe(month(2024, 2));
+    expect(indexToTime(months, MONTH_STEP, 15)).toBe(month(2025, 1));
+    expect(indexToTime(months, MONTH_STEP, -2)).toBe(month(2023, 8));
+    expect(timeToIndex(months, MONTH_STEP, month(2024, 4))).toBe(6);
+    expect(timeToIndex(months, MONTH_STEP, month(2024, 4) + 20 * 86400)).toBe(6); // inside May
+    expect(timeToIndex(months, MONTH_STEP, month(2023, 8) + 86400)).toBe(-2);
+  });
+
+  it('round-trips for any index', () => {
+    for (const index of [-30, -1, 0, 3, 4, 13, 40]) {
+      expect(timeToIndex(months, MONTH_STEP, indexToTime(months, MONTH_STEP, index))).toBe(index);
+    }
+  });
+
+  it('counts part of a month as a fraction of that month', () => {
+    expect(MONTH_STEP.between(month(2024, 1), month(2024, 1) + 14.5 * 86400)).toBe(0.5); // 29 days
+    expect(MONTH_STEP.between(month(2023, 11), month(2024, 11))).toBe(12);
+    expect(MONTH_STEP.add(month(2024, 0), -13)).toBe(month(2022, 11));
   });
 });
 
 describe('indexToTime', () => {
   it('returns bar open times, and steps outside the bars', () => {
-    expect(indexToTime(bars, HOUR, 5)).toBe(10 * HOUR);
-    expect(indexToTime(bars, HOUR, 4.6)).toBe(10 * HOUR); // rounds to the nearest bar
-    expect(indexToTime(bars, HOUR, 8)).toBe(13 * HOUR);
-    expect(indexToTime(bars, HOUR, -3)).toBe(-3 * HOUR);
+    expect(indexToTime(bars, STEP, 5)).toBe(10 * HOUR);
+    expect(indexToTime(bars, STEP, 4.6)).toBe(10 * HOUR); // rounds to the nearest bar
+    expect(indexToTime(bars, STEP, 8)).toBe(13 * HOUR);
+    expect(indexToTime(bars, STEP, -3)).toBe(-3 * HOUR);
   });
 
   it('round-trips with timeToIndex for any index', () => {
     for (const index of [-5, -1, 0, 3, 6, 7, 30]) {
-      expect(timeToIndex(bars, HOUR, indexToTime(bars, HOUR, index))).toBe(index);
+      expect(timeToIndex(bars, STEP, indexToTime(bars, STEP, index))).toBe(index);
     }
   });
 });
@@ -74,29 +103,29 @@ describe('tools', () => {
   const b = { time: 10 * HOUR, price: 60 };
 
   it('trend line: hit near the segment, handles at both ends', () => {
-    const line = lineTool.create('1', [a, b], HOUR);
+    const line = lineTool.create('1', [a, b], STEP);
     expect(lineTool.handles(line, view)).toEqual([
       { x: 0, y: 90 },
       { x: 100, y: 40 },
     ]);
     expect(lineTool.hit(line, view, { x: 50, y: 66 })).toBe(true); // 1 px off the midpoint
     expect(lineTool.hit(line, view, { x: 50, y: 20 })).toBe(false);
-    expect(lineTool.moveHandle(line, 1, { time: HOUR, price: 5 }, HOUR).b).toEqual({
+    expect(lineTool.moveHandle(line, 1, { time: HOUR, price: 5 }, STEP).b).toEqual({
       time: HOUR,
       price: 5,
     });
   });
 
   it('horizontal line: one price, hit anywhere along it', () => {
-    const line = hlineTool.create('1', [{ time: 123, price: 30 }], HOUR);
+    const line = hlineTool.create('1', [{ time: 123, price: 30 }], STEP);
     expect(line).toEqual({ id: '1', kind: 'hline', price: 30 });
     expect(hlineTool.hit(line, view, { x: 7, y: 72 })).toBe(true);
     expect(hlineTool.hit(line, view, { x: 7, y: 80 })).toBe(false);
-    expect(hlineTool.moveHandle(line, 0, { time: 0, price: 44 }, HOUR).price).toBe(44);
+    expect(hlineTool.moveHandle(line, 0, { time: 0, price: 44 }, STEP).price).toBe(44);
   });
 
   it('box: four corner handles, each moving its own time and price', () => {
-    const box = boxTool.create('1', [a, b], HOUR);
+    const box = boxTool.create('1', [a, b], STEP);
     expect(boxTool.handles(box, view)).toEqual([
       { x: 0, y: 90 },
       { x: 100, y: 40 },
@@ -107,12 +136,12 @@ describe('tools', () => {
     expect(boxTool.hit(box, view, { x: 120, y: 60 })).toBe(false);
     const to = { time: 2 * HOUR, price: 70 };
     // Handle 2 is a's time with b's price.
-    expect(boxTool.moveHandle(box, 2, to, HOUR)).toMatchObject({
+    expect(boxTool.moveHandle(box, 2, to, STEP)).toMatchObject({
       a: { time: 2 * HOUR, price: 10 },
       b: { time: 10 * HOUR, price: 70 },
     });
     // Handle 3 is b's time with a's price.
-    expect(boxTool.moveHandle(box, 3, to, HOUR)).toMatchObject({
+    expect(boxTool.moveHandle(box, 3, to, STEP)).toMatchObject({
       a: { time: 0, price: 70 },
       b: { time: 2 * HOUR, price: 60 },
     });
@@ -126,7 +155,7 @@ describe('volume profile tool', () => {
   const b = { time: 2 * HOUR, price: 10 };
 
   it('stores the range in time order, with an exclusive end that includes the last bar', () => {
-    expect(tool.create('1', [a, b], HOUR)).toEqual({
+    expect(tool.create('1', [a, b], STEP)).toEqual({
       id: '1',
       kind: 'frvp',
       start: 2 * HOUR,
@@ -137,7 +166,7 @@ describe('volume profile tool', () => {
   });
 
   it('runs from the first bar\'s left edge to the last bar\'s right edge', () => {
-    const frvp = tool.create('1', [a, b], HOUR);
+    const frvp = tool.create('1', [a, b], STEP);
     // Bar centres are at 10 px per hour; edges are half a bar to the left.
     expect(tool.handles(frvp, view)).toEqual([
       { x: 15, y: 50 },
@@ -152,11 +181,11 @@ describe('volume profile tool', () => {
   });
 
   it('dragging an edge keeps at least one bar in the range', () => {
-    const frvp = tool.create('1', [a, b], HOUR);
-    expect(tool.moveHandle(frvp, 0, { time: 4 * HOUR, price: 0 }, HOUR).start).toBe(4 * HOUR);
-    expect(tool.moveHandle(frvp, 0, { time: 9 * HOUR, price: 0 }, HOUR).start).toBe(6 * HOUR);
-    expect(tool.moveHandle(frvp, 1, { time: 8 * HOUR, price: 0 }, HOUR).end).toBe(9 * HOUR);
-    expect(tool.moveHandle(frvp, 1, { time: 0, price: 0 }, HOUR).end).toBe(3 * HOUR);
+    const frvp = tool.create('1', [a, b], STEP);
+    expect(tool.moveHandle(frvp, 0, { time: 4 * HOUR, price: 0 }, STEP).start).toBe(4 * HOUR);
+    expect(tool.moveHandle(frvp, 0, { time: 9 * HOUR, price: 0 }, STEP).start).toBe(6 * HOUR);
+    expect(tool.moveHandle(frvp, 1, { time: 8 * HOUR, price: 0 }, STEP).end).toBe(9 * HOUR);
+    expect(tool.moveHandle(frvp, 1, { time: 0, price: 0 }, STEP).end).toBe(3 * HOUR);
   });
 
   it('makes the histogram 30% of the range, but at least 60 px', () => {
@@ -167,7 +196,7 @@ describe('volume profile tool', () => {
 
   it('is at least one bar wide when both ends land on the same bar', () => {
     // A range made on a finer timeframe, seen on this one.
-    const narrow = { ...tool.create('1', [a, a], HOUR), end: 6 * HOUR + 60 };
+    const narrow = { ...tool.create('1', [a, a], STEP), end: 6 * HOUR + 60 };
     const [left, right] = tool.handles(narrow, view);
     expect(right!.x - left!.x).toBe(10);
   });

@@ -119,7 +119,7 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
       id,
       kind: 'frvp',
       start: Math.min(a!.time, b!.time),
-      end: Math.max(a!.time, b!.time) + step, // exclusive: include the last clicked bar
+      end: step.add(Math.max(a!.time, b!.time), 1), // exclusive: include the last clicked bar
       ...FRVP_DEFAULTS,
     }),
     // Left edge, right edge.
@@ -134,8 +134,8 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
     },
     moveHandle: (drawing, handle, to, step) =>
       handle === 0
-        ? { ...drawing, start: Math.min(to.time, drawing.end - step) }
-        : { ...drawing, end: Math.max(to.time + step, drawing.start + step) },
+        ? { ...drawing, start: Math.min(to.time, step.add(drawing.end, -1)) }
+        : { ...drawing, end: Math.max(step.add(to.time, 1), step.add(drawing.start, 1)) },
     // The two edges and the histogram, not the whole box, so the chart can
     // still be panned by dragging inside a wide profile.
     hit: (drawing, view, at) => {

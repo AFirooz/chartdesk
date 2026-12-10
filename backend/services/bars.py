@@ -10,6 +10,7 @@ import time
 from bisect import bisect_left
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from backend.core.models import AssetClass, Bar, Instrument, Timeframe
 from backend.core.provider import DataProvider, UnknownSymbol
@@ -18,13 +19,29 @@ from backend.core.registry import Registry
 WEEK_ANCHOR = 345600  # Monday 1970-01-05 00:00 UTC; weekly bars start on Mondays
 GIVE_UP_SECONDS = 7 * 86400  # this much empty history in a row means there is nothing older
 MAX_WINDOWS = 40
+# Base bars asked for in one window. Monthly and weekly bars would otherwise reach
+# back decades, and a provider pays for every empty page before a market existed.
+MAX_BASE_BARS = 5000
 BRIDGE_BARS = 5000  # a request this close below the cached run extends it instead of bypassing it
 
 
 def bucket_start(t: int, timeframe: Timeframe) -> int:
     """Open time of the `timeframe` bar that contains `t`."""
+    if timeframe is Timeframe.MO1:
+        day = datetime.fromtimestamp(t, UTC)
+        return int(datetime(day.year, day.month, 1, tzinfo=UTC).timestamp())
     anchor = WEEK_ANCHOR if timeframe is Timeframe.W1 else 0
     return t - (t - anchor) % timeframe.seconds
+
+
+def bucket_end(t: int, timeframe: Timeframe) -> int:
+    """Open time of the bar after the `timeframe` bar that contains `t`."""
+    start = bucket_start(t, timeframe)
+    if timeframe is Timeframe.MO1:
+        day = datetime.fromtimestamp(start, UTC)
+        year, month = divmod(day.year * 12 + day.month, 12)  # month is 0-based here
+        return int(datetime(year, month + 1, 1, tzinfo=UTC).timestamp())
+    return start + timeframe.seconds
 
 
 def aggregate(bars: list[Bar], timeframe: Timeframe) -> list[Bar]:
@@ -47,10 +64,12 @@ def base_timeframe(provider: DataProvider, timeframe: Timeframe) -> Timeframe:
     """The timeframe to request: itself if native, else the coarsest native one that divides it."""
     if timeframe in provider.native_timeframes:
         return timeframe
+    # Months are built from bars that divide a day; their lengths vary.
+    whole = timeframe.seconds if timeframe.fixed else 86400
     finer = [
         tf
         for tf in provider.native_timeframes
-        if tf.seconds < timeframe.seconds and timeframe.seconds % tf.seconds == 0
+        if tf.fixed and tf.seconds <= whole and whole % tf.seconds == 0 and tf is not timeframe
     ]
     if not finer:
         raise ValueError(f"{provider.name} cannot build {timeframe.value} bars.")
@@ -110,25 +129,26 @@ class BarsService:
         base = base_timeframe(provider, timeframe)
         now = int(self._clock())
         cursor = min(end, now + 1) if end is not None else now + 1
-        span = limit * timeframe.seconds
+        max_span = MAX_BASE_BARS * base.seconds
+        span = min(limit * timeframe.seconds, max_span)
         out: list[Bar] = []
         empty = 0
         has_more = True
         for _ in range(MAX_WINDOWS):
             # Aligned to a bucket so every aggregated bar but the newest is complete.
-            start = max(0, bucket_start(cursor - span, timeframe))
-            chunk = await self._range(provider, instrument, base, start, cursor)
-            if base is not timeframe:
-                chunk = aggregate(chunk, timeframe)
+            start = max(0, bucket_start(max(0, cursor - span), timeframe))
+            raw = await self._range(provider, instrument, base, start, cursor)
+            chunk = raw if base is timeframe else aggregate(raw, timeframe)
             out = chunk + out
             if len(out) >= limit:
                 break
-            if chunk:
-                empty = 0
+            if raw:
+                # A long stretch with nothing before the first bar: history began here.
+                empty = raw[0].time - start
             else:
                 # Markets close; look further back before deciding history has ended.
                 empty += cursor - start
-                span *= 2
+                span = min(span * 2, max_span)
             if empty >= GIVE_UP_SECONDS or start == 0:
                 has_more = False
                 break
@@ -162,7 +182,7 @@ class BarsService:
         parts = {
             b.time: b
             for b in await self._range(
-                provider, instrument, base, bucket, bucket + timeframe.seconds
+                provider, instrument, base, bucket, bucket_end(bucket, timeframe)
             )
         }
         async for bar in provider.stream_bars(instrument, base):
