@@ -3,7 +3,6 @@
 
 import type { Bar } from '../api/client';
 import type { Step } from '../chart/step';
-import type { ThemeName } from '../theme';
 
 export const SOURCES = ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4'] as const;
 export type Source = (typeof SOURCES)[number];
@@ -46,15 +45,8 @@ export interface LineSettings {
 
 export type LineFormat = Pick<LineSettings, 'color' | 'width' | 'style'>;
 
-/**
- * A line's saved settings: only what the owner chose; `visible` is always saved.
- * The format fields are the choices made in Dark (the base theme) and show in
- * every theme; `themes` holds another theme's own choices, which win there only.
- */
-export type LineChoice = Partial<LineFormat> & {
-  visible: boolean;
-  themes?: Partial<Record<ThemeName, Partial<LineFormat>>>;
-};
+/** A line's saved settings: only the format the owner chose; `visible` is always saved. */
+export type LineChoice = Partial<LineFormat> & { visible: boolean };
 
 export type InputValue = number | Source;
 export type Inputs = Record<string, InputValue>;

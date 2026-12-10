@@ -1,9 +1,8 @@
 // A drawing's look: the owner's choices over the defaults, and canvas helpers.
-// The defaults are the same in every theme. Choices made in Dark (the base theme)
-// show in every theme; another theme's own choices win in that theme only.
+// A new drawing saves the theme's colour (theme.ts), so a theme switch never
+// recolours it; DEFAULT_COLOR is only for drawings saved without one.
 
 import type { LineStyleName } from '../indicators/common';
-import { BASE_THEME, theme, type ThemeName } from '../theme';
 import type { Drawing, DrawingKind, DrawingStyle, LineWidth } from './store';
 
 export const DEFAULT_COLOR = '#00bcd4';
@@ -18,11 +17,8 @@ export interface ResolvedStyle {
   fillOpacity: number;
 }
 
-export function resolveStyle(drawing: Drawing, name: ThemeName = theme().name): ResolvedStyle {
-  const style: DrawingStyle = {
-    ...drawing.style,
-    ...(name === BASE_THEME ? undefined : drawing.themeStyles?.[name]),
-  };
+export function resolveStyle(drawing: Drawing): ResolvedStyle {
+  const style = drawing.style ?? {};
   const color = style.color ?? DEFAULT_COLOR;
   return {
     color,
@@ -58,20 +54,20 @@ export function crisp(value: number, width: number): number {
   return width % 2 === 1 ? Math.round(value) + 0.5 : Math.round(value);
 }
 
-/** What was chosen in this theme itself: the base style in Dark, the theme's own otherwise. */
-export function themeChoices(drawing: Drawing, name: ThemeName): DrawingStyle | undefined {
-  return name === BASE_THEME ? drawing.style : drawing.themeStyles?.[name];
+/**
+ * A new drawing's style: the theme's colour, saved so a theme switch never
+ * changes it, plus the width and line style last chosen for the tool. The
+ * volume profile keeps its own colours.
+ */
+export function startStyle(drawing: Drawing, last: DrawingStyle | undefined, color: string): Drawing {
+  if (drawing.kind === 'frvp') return drawing;
+  const { color: _color, fill: _fill, ...kept } = last ?? {};
+  return { ...drawing, style: { ...kept, color } };
 }
 
-/** The drawing with some style fields chosen in a theme (the current one by default). */
-export function withStyle<D extends Drawing>(
-  drawing: D,
-  patch: DrawingStyle,
-  name: ThemeName = theme().name,
-): D {
-  if (name === BASE_THEME) return { ...drawing, style: { ...drawing.style, ...patch } };
-  const own = { ...drawing.themeStyles?.[name], ...patch };
-  return { ...drawing, themeStyles: { ...drawing.themeStyles, [name]: own } };
+/** The drawing with some style fields chosen. */
+export function withStyle<D extends Drawing>(drawing: D, patch: DrawingStyle): D {
+  return { ...drawing, style: { ...drawing.style, ...patch } };
 }
 
 export const LINE_STYLE_LABELS: Record<LineStyleName, string> = {

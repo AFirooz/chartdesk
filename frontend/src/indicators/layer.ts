@@ -15,7 +15,6 @@ import {
 import type { Bar } from '../api/client';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
-import { theme } from '../theme';
 import { CloudPrimitive } from './cloud';
 import type { LineSettings, LineStyleName, Point } from './common';
 import {
@@ -92,7 +91,7 @@ export class IndicatorLayer {
     if (!def) return;
     const instance = createInstance(def);
     this.instances.push(instance);
-    this.resolved = resolveLines(this.instances, theme().name);
+    this.resolved = resolveLines(this.instances);
     this.draw(instance);
     this.changed();
   }
@@ -105,7 +104,7 @@ export class IndicatorLayer {
       this.drawn.delete(id);
     }
     this.instances = this.instances.filter((instance) => instance.id !== id);
-    this.resolved = resolveLines(this.instances, theme().name);
+    this.resolved = resolveLines(this.instances);
     this.changed();
   }
 
@@ -114,7 +113,7 @@ export class IndicatorLayer {
     const index = this.instances.findIndex((instance) => instance.id === next.id);
     if (index < 0) return;
     this.instances[index] = next;
-    this.resolved = resolveLines(this.instances, theme().name);
+    this.resolved = resolveLines(this.instances);
     this.draw(next);
     this.changed();
   }
@@ -185,7 +184,7 @@ export class IndicatorLayer {
   }
 
   private drawAll(): void {
-    this.resolved = resolveLines(this.instances, theme().name);
+    this.resolved = resolveLines(this.instances);
     for (const instance of this.instances) this.draw(instance);
   }
 

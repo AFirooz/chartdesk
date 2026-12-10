@@ -44,8 +44,7 @@ and are remembered across symbols and reloads.
 
 Every line has its own colour, width (1 to 4 px), style (solid, dashed, dotted)
 and show/hide switch. Sources are open, high, low, close, hl2, hlc3 and ohlc4.
-Colour, width and style are kept per theme (see [Themes](#themes)); "Defaults"
-resets the inputs and the current theme's line looks.
+Switching theme does not change them.
 
 - LSMA matches TradingView's `ta.linreg(source, length, offset)` and SMMA matches
   `ta.rma`. Ichimoku draws the spans `displacement - 1` bars ahead and the
@@ -80,10 +79,12 @@ press-and-drag.
   cannot be moved, resized or deleted, not even by "delete all".
 - **Hide.** A hidden drawing is not drawn and cannot be clicked. The drawing list
   (the last button on the left toolbar) shows it again.
-- **Hide all / show all** (left toolbar) hides every drawing on every symbol
-  without changing each one's own hidden setting. It is remembered.
-- **Delete all** (left toolbar) deletes the current symbol's drawings after a
-  confirmation, keeping locked ones.
+- **Hide all / show all** (left toolbar) hides every drawing on the current
+  symbol without changing each one's own hidden setting. It is remembered per
+  symbol.
+- **Delete all** is at the top right of the drawing list, so it is never one click
+  away. It deletes the current symbol's drawings after a confirmation, keeping
+  locked ones; other symbols' drawings are not touched.
 - **Extend.** A trend line can continue past its left end, its right end, or
   both. A horizontal line can be a ray to the right from where it was placed.
 - **Scale link.** A trend line follows the chart by default: straight on screen
@@ -92,9 +93,10 @@ press-and-drag.
   straight in log space, so on a linear chart it is a curve through the same
   anchors; "Straight in linear" is the reverse. Moving a drawing keeps its
   proportions in log space and its price distances in linear space.
-- **Style memory.** A new drawing takes the style last chosen for its tool.
-- **Colours per theme.** Colour, width and line style are kept per theme (see
-  [Themes](#themes)).
+- **Style memory.** A new drawing takes the width and line style last chosen
+  for its tool.
+- **Colours.** A new drawing is cyan in Dark and white in Mono, and keeps its
+  colour when you switch theme.
 - Drawings are saved in the browser per asset class and symbol, as times and
   prices, so they stay put through zoom, scroll, timeframe changes and the log
   scale. On a coarser timeframe an anchor sits on the bar that contains its time.
@@ -139,15 +141,11 @@ once, without a reload and without moving the view, and the choice is remembered
 | Background | `#14171f`, no grid | Black, no grid |
 | Price bars | Candles, teal up and red down | OHLC bars, all white: open tick left, close tick right |
 | Last-price label | Teal or red, on the axis only | Teal or red, on the axis only |
+| New drawings | Cyan | White |
 
-A theme changes only the chart around your analysis. Drawings, indicator lines,
-the Ichimoku cloud and the volume profile start with the same colours in both
-themes, and you set their colours by hand in each theme:
-
-- a colour, width or line style chosen in Dark shows in every theme, unless the
-  other theme has its own choice;
-- one chosen in Mono shows in Mono only; switching back to Dark shows Dark's.
-- new drawings start with the style last chosen for their tool in that theme.
+Switching theme never recolours what is already on the chart: drawings keep the
+colour they were made with (or that you gave them), and indicator lines, the
+Ichimoku cloud and the volume profile have the same colours in both themes.
 
 ![Dark theme, demo mode with made-up prices](docs/theme-dark.png)
 

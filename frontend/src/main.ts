@@ -98,12 +98,13 @@ const drawingList = new DrawingList({
   remove: (id) => drawings.remove(id),
   select: (id) => drawings.select(id),
   describe: (drawing) => drawings.describe(drawing),
+  deletableCount: () => drawings.deletableCount(),
+  deleteAll: () => void deleteAllDrawings(),
 });
 const drawbarElement = document.getElementById('drawbar')!;
 const drawbar = new Drawbar(drawbarElement, {
   onPick: (tool) => drawings.setTool(tool),
   onToggleHidden: () => drawings.setAllHidden(!drawings.allHidden),
-  onDeleteAll: () => void deleteAllDrawings(),
   onList: () => drawingList.toggle(),
 });
 drawbarElement.after(drawingList.element);
@@ -113,7 +114,6 @@ drawings.onChange = () => {
   drawingBar.show(drawings.current());
   drawingList.render();
   drawbar.setAllHidden(drawings.allHidden);
-  drawbar.setDeletable(drawings.deletableCount());
 };
 drawings.onChange();
 

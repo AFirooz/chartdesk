@@ -1,6 +1,6 @@
 // The current symbol's drawings in a list next to the drawing toolbar, with show /
-// hide, lock and delete for each. The way back to a hidden drawing. (The right
-// panel of PLAN.md F3 will hold this list.)
+// hide, lock and delete for each, and "Delete all" at the top right. The way back to
+// a hidden drawing. (The right panel of PLAN.md F3 will hold this list.)
 
 import type { Drawing } from '../drawings/store';
 import { KIND_NAMES } from './drawing-dialog';
@@ -13,6 +13,10 @@ export interface DrawingListSource {
   select(id: string): void;
   /** Short detail after the name, e.g. a horizontal line's price. */
   describe(drawing: Drawing): string;
+  /** How many drawings "delete all" would remove (the unlocked ones). */
+  deletableCount(): number;
+  /** Ask, then delete this symbol's unlocked drawings. */
+  deleteAll(): void;
 }
 
 const KIND_ICONS = { line: 'line', hline: 'hline', box: 'box', frvp: 'frvp' } as const;
@@ -24,12 +28,13 @@ export class DrawingList {
     this.element.className = 'drawing-list';
     this.element.hidden = true;
     // Capture phase: the chart stops some mouse events from reaching the document.
-    // The left toolbar keeps it open, so "hide all" can be watched in the list.
+    // The left toolbar keeps it open, so "hide all" can be watched in the list, and
+    // so does the "delete all" confirmation.
     document.addEventListener(
       'mousedown',
       (event) => {
         const target = event.target as Element;
-        if (!this.element.hidden && !target.closest('.drawing-list, #drawbar')) this.close();
+        if (!this.element.hidden && !target.closest('.drawing-list, #drawbar, dialog')) this.close();
       },
       true,
     );
@@ -92,6 +97,16 @@ export class DrawingList {
       row.append(name, eye, lock, remove);
       return row;
     });
-    this.element.replaceChildren(heading, ...rows);
+    const deleteAll = document.createElement('button');
+    deleteAll.className = 'danger';
+    deleteAll.textContent = 'Delete all';
+    const count = this.source.deletableCount();
+    deleteAll.disabled = count === 0;
+    deleteAll.title =
+      count === 0 ? 'Every drawing here is locked' : 'Delete every unlocked drawing on this symbol';
+    deleteAll.addEventListener('click', () => this.source.deleteAll());
+    const header = document.createElement('header');
+    header.append(heading, deleteAll);
+    this.element.replaceChildren(header, ...rows);
   }
 }

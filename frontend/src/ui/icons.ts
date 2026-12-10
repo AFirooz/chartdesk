@@ -29,12 +29,14 @@ export function icon(name: IconName): SVGSVGElement {
   return holder.firstElementChild as SVGSVGElement;
 }
 
-/** A button showing only an icon, with its name as the tooltip. */
+/**
+ * A button showing only an icon, with its name as the tooltip. The title is also
+ * its accessible name, so changing the title later renames it for screen readers.
+ */
 export function iconButton(name: IconName, title: string, onClick: () => void): HTMLButtonElement {
   const button = document.createElement('button');
   button.className = 'icon-button';
   button.title = title;
-  button.setAttribute('aria-label', title);
   button.append(icon(name));
   button.addEventListener('click', onClick);
   return button;

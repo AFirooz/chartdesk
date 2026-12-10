@@ -215,6 +215,29 @@ body {
   color: var(--muted);
 }
 
+.drawing-list header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 22px;
+  padding-bottom: 0;
+}
+
+.drawing-list header h4 {
+  margin: 0;
+}
+
+.drawing-list header button.danger {
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+button.danger:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .drawing-bar[hidden],
 .drawing-list[hidden] {
   display: none;

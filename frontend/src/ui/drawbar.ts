@@ -1,5 +1,6 @@
-// The drawing toolbar down the left side: the tools, then hide all / show all,
-// delete all and the drawing list for the current symbol.
+// The drawing toolbar down the left side: the tools, then hide all / show all and
+// the drawing list for the current symbol. "Delete all" is inside the list, so it
+// is never one click away.
 
 import type { ToolName } from '../drawings/layer';
 import { iconButton, setIcon, type IconName } from './icons';
@@ -15,14 +16,12 @@ const TOOLS: { tool: ToolName; icon: IconName; title: string }[] = [
 export interface DrawbarHandlers {
   onPick(tool: ToolName): void;
   onToggleHidden(): void;
-  onDeleteAll(): void;
   onList(): void;
 }
 
 export class Drawbar {
   private readonly buttons = new Map<ToolName, HTMLButtonElement>();
   private readonly hideButton: HTMLButtonElement;
-  private readonly deleteButton: HTMLButtonElement;
 
   constructor(root: HTMLElement, handlers: DrawbarHandlers) {
     for (const { tool, icon, title } of TOOLS) {
@@ -32,10 +31,9 @@ export class Drawbar {
       root.append(button);
     }
     const separator = document.createElement('hr');
-    this.hideButton = iconButton('eye', 'Hide all drawings', handlers.onToggleHidden);
-    this.deleteButton = iconButton('trash', 'Delete all drawings on this symbol', handlers.onDeleteAll);
+    this.hideButton = iconButton('eye', 'Hide all drawings on this symbol', handlers.onToggleHidden);
     const list = iconButton('list', 'Drawing list', handlers.onList);
-    root.append(separator, this.hideButton, this.deleteButton, list);
+    root.append(separator, this.hideButton, list);
     this.setTool('select');
   }
 
@@ -45,12 +43,9 @@ export class Drawbar {
 
   setAllHidden(hidden: boolean): void {
     setIcon(this.hideButton, hidden ? 'eyeOff' : 'eye');
-    this.hideButton.title = hidden ? 'Show all drawings' : 'Hide all drawings';
+    this.hideButton.title = hidden
+      ? 'Show all drawings on this symbol'
+      : 'Hide all drawings on this symbol';
     this.hideButton.classList.toggle('active', hidden);
-  }
-
-  /** Delete all is off when there is nothing it would delete. */
-  setDeletable(count: number): void {
-    this.deleteButton.disabled = count === 0;
   }
 }

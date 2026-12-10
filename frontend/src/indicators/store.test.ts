@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { LSMA } from './lsma';
-import { clearFormat, createInstance, migrateV1, resolveLines, restore, withFormat } from './store';
+import { createInstance, migrateV1, resolveLines, restore } from './store';
 
 describe('restore', () => {
   it('creates an instance with the defaults', () => {
     const instance = createInstance(LSMA);
     expect(instance.type).toBe('lsma');
     expect(instance.inputs).toEqual({ length: 25, offset: 0, source: 'close' });
-    expect(instance.lines.lsma).toEqual({ visible: true }); // the look follows the theme
+    expect(instance.lines.lsma).toEqual({ visible: true }); // only chosen settings are saved
     expect(instance.visible).toBe(true);
     expect(createInstance(LSMA).id).not.toBe(instance.id);
   });
@@ -46,7 +46,7 @@ describe('restore', () => {
   });
 });
 
-describe('line looks per theme', () => {
+describe('line looks', () => {
   const smma = (id: string, lines = {}) => restore({ id, type: 'smma', lines })!;
 
   it('a save from before themes keeps only what differs from the defaults', () => {
@@ -58,26 +58,14 @@ describe('line looks per theme', () => {
     expect(instance.lines.smma).toEqual({ width: 3, visible: false });
   });
 
-  it('every theme starts with each indicator\'s own colours', () => {
-    const look = { color: '#4caf50', width: 2, style: 'solid', visible: true };
-    expect(resolveLines([smma('a')], 'dark').get('a')!.smma).toEqual(look);
-    expect(resolveLines([smma('a')], 'mono').get('a')!.smma).toEqual(look);
-  });
-
-  it('a choice made in Dark shows in every theme; one made in Mono shows in Mono only', () => {
-    let choice = smma('a').lines.smma!;
-    choice = withFormat(choice, { color: '#ff0000', width: 3 }, 'dark');
-    choice = withFormat(choice, { color: '#ffffff' }, 'mono');
-    expect(choice).toEqual({ visible: true, color: '#ff0000', width: 3, themes: { mono: { color: '#ffffff' } } });
-    const instance = { ...smma('a'), lines: { smma: choice } };
-    expect(resolveLines([instance], 'dark').get('a')!.smma).toMatchObject({ color: '#ff0000', width: 3 });
-    expect(resolveLines([instance], 'mono').get('a')!.smma).toMatchObject({ color: '#ffffff', width: 3 });
-    expect(restore(JSON.parse(JSON.stringify(instance)))).toEqual(instance); // survives a save
-  });
-
-  it('Defaults clears only the current theme\'s choices', () => {
-    const choice = { visible: false, color: '#ff0000', themes: { mono: { color: '#ffffff' } } };
-    expect(clearFormat(choice, 'mono')).toEqual({ visible: false, color: '#ff0000' });
-    expect(clearFormat(choice, 'dark')).toEqual({ visible: false, themes: { mono: { color: '#ffffff' } } });
+  it('uses each indicator\'s own colours, with the owner\'s choices over them', () => {
+    expect(resolveLines([smma('a')]).get('a')!.smma).toEqual({
+      color: '#4caf50',
+      width: 2,
+      style: 'solid',
+      visible: true,
+    });
+    const red = smma('a', { smma: { color: '#ff0000' } });
+    expect(resolveLines([red]).get('a')!.smma).toMatchObject({ color: '#ff0000', width: 2 });
   });
 });

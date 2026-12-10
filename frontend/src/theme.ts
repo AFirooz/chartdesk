@@ -2,16 +2,12 @@
 // crosshair), the price bars and the last-price label. The page's own colours are
 // CSS variables in style.css, chosen by the same name (`<html data-theme="...">`).
 //
-// Drawings, indicator lines, the cloud and the volume profile have no theme
-// colours: they start the same in every theme. Their look is set by hand, per
-// theme: what is chosen in Dark (the base theme) shows in every theme unless that
-// theme has its own choice (`themeStyles` on a drawing, `themes` on a line).
+// A theme never recolours what is already on the chart. Indicator lines, the
+// cloud and the volume profile have the same colours in every theme; a new
+// drawing gets the theme's drawing colour, saved with it, and keeps it.
 
 export const THEME_NAMES = ['dark', 'mono'] as const;
 export type ThemeName = (typeof THEME_NAMES)[number];
-
-/** Choices made in this theme are saved as the drawing's or line's own style. */
-export const BASE_THEME: ThemeName = 'dark';
 
 export interface Theme {
   name: ThemeName;
@@ -30,6 +26,8 @@ export interface Theme {
   /** The last-price label, by the last bar's direction. */
   lastUp: string;
   lastDown: string;
+  /** Colour of a new drawing, saved with it: switching theme does not change it. */
+  drawing: string;
   /** Selection handles' outline. */
   handle: string;
   /** Labels drawn over the chart: their backdrop and text. */
@@ -51,6 +49,7 @@ export const DARK: Theme = {
   down: '#ef5350',
   lastUp: '#26a69a',
   lastDown: '#ef5350',
+  drawing: '#00bcd4',
   handle: '#00bcd4',
   overlay: { background: 'rgba(20, 23, 31, 0.85)', text: '#d1d4dc' },
 };
@@ -70,6 +69,7 @@ export const MONO: Theme = {
   down: '#ffffff',
   lastUp: '#26a69a',
   lastDown: '#ef5350',
+  drawing: '#ffffff',
   handle: '#ffffff',
   overlay: { background: 'rgba(0, 0, 0, 0.85)', text: '#c8c8c8' },
 };

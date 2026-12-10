@@ -7,7 +7,7 @@ import { indexToTime, timeToIndex, type View } from './geometry';
 import { lineTool } from './line';
 import { moveDrawing, priceShift } from './move';
 import { parseDrawings, type Drawing } from './store';
-import { dashFor, resolveStyle, withStyle } from './style';
+import { dashFor, resolveStyle, startStyle, withStyle } from './style';
 import { textOn } from '../theme';
 import { interpolate, spaceOf, trendPath } from './trend';
 
@@ -189,15 +189,12 @@ describe('style', () => {
     expect(resolveStyle(red)).toMatchObject({ fill: '#ff0000', line: 'dotted' });
   });
 
-  it('a choice made in Dark shows in every theme; one made in Mono shows in Mono only', () => {
-    expect(resolveStyle(plain, 'mono')).toEqual(resolveStyle(plain, 'dark')); // same defaults
-    const red = withStyle(plain, { color: '#ff0000', width: 3 }, 'dark');
-    const both = withStyle(red, { color: '#ffffff' }, 'mono');
-    expect(both.style).toEqual({ color: '#ff0000', width: 3 });
-    expect(both.themeStyles).toEqual({ mono: { color: '#ffffff' } });
-    expect(resolveStyle(both, 'dark')).toMatchObject({ color: '#ff0000', width: 3 });
-    expect(resolveStyle(both, 'mono')).toMatchObject({ color: '#ffffff', width: 3, fill: '#ffffff' });
-    expect(parseDrawings([both])).toEqual([both]); // survives a save
+  it('a new drawing saves the theme\'s colour and keeps the last width and line style', () => {
+    const last = { color: '#ff0000', width: 3 as const, line: 'dashed' as const, fill: '#ff0000' };
+    expect(startStyle(plain, last, '#ffffff').style).toEqual({ width: 3, line: 'dashed', color: '#ffffff' });
+    expect(startStyle(plain, undefined, '#00bcd4').style).toEqual({ color: '#00bcd4' });
+    const frvp: Drawing = { id: '2', kind: 'frvp', start: 0, end: 1, rows: 32, valueArea: 0.7 };
+    expect(startStyle(frvp, last, '#ffffff')).toEqual(frvp); // keeps its own colours
   });
 
   it('dashes scale with the width', () => {

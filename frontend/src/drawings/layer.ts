@@ -21,7 +21,7 @@ import {
 import type { AssetClass, Bar } from '../api/client';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
-import { BASE_THEME, textOn, theme } from '../theme';
+import { textOn, theme } from '../theme';
 import { boxTool } from './box';
 import { ProfileCache, createFrvpTool } from './frvp';
 import { indexToTime, timeToIndex, type Pixel, type Tool, type View } from './geometry';
@@ -39,7 +39,7 @@ import {
   type Drawing,
   type DrawingKind,
 } from './store';
-import { resolveStyle, themeChoices } from './style';
+import { resolveStyle, startStyle } from './style';
 import { spaceOf } from './trend';
 
 export type ToolName = 'select' | DrawingKind;
@@ -77,7 +77,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private pending: Anchor[] = []; // anchors already clicked for the drawing being placed
   private hover?: Anchor; // where the mouse is while placing
   private drag?: Drag;
-  private hiddenAll = loadAllHidden();
+  private hiddenAll = false;
   private context?: DrawingContext;
   private requestUpdate?: () => void;
   private readonly paneView: IPrimitivePaneView;
@@ -125,6 +125,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     this.context = next;
     if (previous?.assetClass !== next.assetClass || previous.symbol !== next.symbol) {
       this.drawings = loadDrawings(next.assetClass, next.symbol);
+      this.hiddenAll = loadAllHidden(next.assetClass, next.symbol);
       this.profiles.clear();
       this.selected = this.drag = undefined;
       this.pending = [];
@@ -165,10 +166,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (next.kind === 'hline' && next.extend === 'right' && next.time === undefined) {
       next = { ...next, time: this.middleTime() }; // drawn before rays existed
     }
-    const name = theme().name;
-    const chosen = themeChoices(next, name);
-    if (JSON.stringify(themeChoices(previous, name)) !== JSON.stringify(chosen)) {
-      saveLastStyle(name, next.kind, chosen);
+    if (JSON.stringify(previous.style) !== JSON.stringify(next.style)) {
+      saveLastStyle(next.kind, next.style);
     }
     this.drawings = this.drawings.map((drawing) => (drawing.id === next.id ? next : drawing));
     this.changed();
@@ -203,10 +202,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     this.changed();
   }
 
-  /** "Hide all": hides every drawing without touching each one's own hidden setting. */
+  /** "Hide all" on this symbol: hides its drawings without touching each one's own hidden setting. */
   setAllHidden(on: boolean): void {
     this.hiddenAll = on;
-    saveAllHidden(on);
+    if (this.context) saveAllHidden(this.context.assetClass, this.context.symbol, on);
     if (on) this.selected = this.drag = undefined;
     this.changed(false);
   }
@@ -513,14 +512,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 }
 
-/** A new drawing starts with the style last chosen for its tool, in Dark and in the current theme. */
+/** A new drawing in the current theme's colour, with its tool's last width and line style. */
 function withLastStyles(drawing: Drawing): Drawing {
-  const style = loadLastStyles(BASE_THEME)[drawing.kind];
-  const name = theme().name;
-  const own = name === BASE_THEME ? undefined : loadLastStyles(name)[drawing.kind];
-  return {
-    ...drawing,
-    ...(style ? { style } : {}),
-    ...(own ? { themeStyles: { [name]: own } } : {}),
-  };
+  return startStyle(drawing, loadLastStyles()[drawing.kind], theme().drawing);
 }

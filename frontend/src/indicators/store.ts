@@ -1,10 +1,9 @@
 // The indicators on the chart and their settings, saved in localStorage.
 // Settings are global, not per symbol: the same indicators follow you across charts.
 //
-// A line saves only the colour, width and style the owner chose, per theme
-// (`LineChoice`); the rest are the indicator's defaults (`resolveLines`).
+// A line saves only the colour, width and style the owner chose (`LineChoice`);
+// the rest are the indicator's defaults (`resolveLines`). Themes do not change them.
 
-import { BASE_THEME, THEME_NAMES, type ThemeName } from '../theme';
 import {
   LINE_STYLES,
   SOURCES,
@@ -64,12 +63,6 @@ export function restore(raw: unknown): Instance | null {
       visible: typeof value.visible === 'boolean' ? value.visible : line.default.visible,
       ...parseFormat(value),
     };
-    const themes: Partial<Record<ThemeName, Partial<LineFormat>>> = {};
-    for (const name of THEME_NAMES) {
-      const own = name === BASE_THEME ? {} : parseFormat(value.themes?.[name]);
-      if (Object.keys(own).length > 0) themes[name] = own;
-    }
-    if (Object.keys(themes).length > 0) choice.themes = themes;
     lines[line.key] = choice;
   }
 
@@ -92,28 +85,6 @@ function parseFormat(raw: unknown): Partial<LineFormat> {
   return format;
 }
 
-/** The line with some format fields chosen in a theme. */
-export function withFormat(
-  choice: LineChoice,
-  patch: Partial<LineFormat>,
-  name: ThemeName,
-): LineChoice {
-  if (name === BASE_THEME) return { ...choice, ...patch };
-  const themes = { ...choice.themes, [name]: { ...choice.themes?.[name], ...patch } };
-  return { ...choice, themes };
-}
-
-/** The line with the choices made in this theme cleared. */
-export function clearFormat(choice: LineChoice, name: ThemeName): LineChoice {
-  const { visible, themes } = choice;
-  if (name === BASE_THEME) return themes ? { visible, themes } : { visible };
-  const rest = { ...choice };
-  const others = { ...themes };
-  delete others[name];
-  delete rest.themes;
-  return Object.keys(others).length > 0 ? { ...rest, themes: others } : rest;
-}
-
 /**
  * Before themes every line saved its full settings. A value equal to the line's
  * default was never chosen, so it is dropped and follows the theme from now on.
@@ -130,24 +101,17 @@ export function migrateV1(raw: unknown): Instance | null {
   return instance;
 }
 
-/**
- * Every line's settings as drawn in a theme: that theme's own choices, then the
- * choices made in Dark, then the indicator's defaults.
- */
-export function resolveLines(
-  instances: readonly Instance[],
-  name: ThemeName,
-): Map<string, Record<string, LineSettings>> {
+/** Every line's settings as drawn: the owner's choices over the indicator's defaults. */
+export function resolveLines(instances: readonly Instance[]): Map<string, Record<string, LineSettings>> {
   const out = new Map<string, Record<string, LineSettings>>();
   for (const instance of instances) {
     const lines: Record<string, LineSettings> = {};
     for (const line of defOf(instance.type)!.lines) {
       const choice = instance.lines[line.key]!;
-      const own = name === BASE_THEME ? {} : (choice.themes?.[name] ?? {});
       lines[line.key] = {
-        color: own.color ?? choice.color ?? line.default.color,
-        width: own.width ?? choice.width ?? line.default.width,
-        style: own.style ?? choice.style ?? line.default.style,
+        color: choice.color ?? line.default.color,
+        width: choice.width ?? line.default.width,
+        style: choice.style ?? line.default.style,
         visible: choice.visible,
       };
     }
