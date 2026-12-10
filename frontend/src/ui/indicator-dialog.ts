@@ -1,6 +1,7 @@
 // Settings dialog for one indicator: its inputs, and colour / width / style /
-// visibility for each line. Changes apply to the chart as they are made. Only a
-// changed colour, width or style is saved; the rest follow the theme.
+// visibility for each line. Changes apply to the chart as they are made. A
+// colour, width or style is saved for the current theme: one chosen in Dark shows
+// in every theme, one chosen in another theme shows in that theme only.
 
 import {
   LINE_STYLES,
@@ -10,7 +11,8 @@ import {
   type InputValue,
   type LineSettings,
 } from '../indicators/common';
-import { createInstance, type Instance } from '../indicators/store';
+import { clearFormat, createInstance, withFormat, type Instance } from '../indicators/store';
+import { theme } from '../theme';
 import { integerInput, labelled, modal, section, select } from './controls';
 
 export function openIndicatorSettings(
@@ -48,8 +50,11 @@ export function openIndicatorSettings(
       const current = settings?.[line.key];
       if (!current) continue;
       style.append(
-        lineRow(line.label, current, (patch) => {
-          instance.lines[line.key] = { ...instance.lines[line.key]!, ...patch };
+        lineRow(line.label, current, ({ visible, ...format }) => {
+          let choice = instance.lines[line.key]!;
+          if (visible !== undefined) choice = { ...choice, visible };
+          if (Object.keys(format).length > 0) choice = withFormat(choice, format, theme().name);
+          instance.lines[line.key] = choice;
           apply();
         }),
       );
@@ -59,7 +64,12 @@ export function openIndicatorSettings(
     const defaults = document.createElement('button');
     defaults.textContent = 'Defaults';
     defaults.addEventListener('click', () => {
-      instance = { ...createInstance(def), id: instance.id, visible: instance.visible };
+      // Inputs, and the line looks chosen in this theme; other themes keep theirs.
+      const fresh = createInstance(def);
+      const lines = Object.fromEntries(
+        Object.entries(instance.lines).map(([key, choice]) => [key, clearFormat(choice, theme().name)]),
+      );
+      instance = { ...instance, inputs: fresh.inputs, lines };
       apply();
       render();
     });

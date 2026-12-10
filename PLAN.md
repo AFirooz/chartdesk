@@ -632,12 +632,12 @@ The owner wants to switch between looks, and likes two: the dark TradingView-lik
 - **Explicit choices win:** a line or drawing the owner gave a colour keeps it in every theme; everything left on its default follows the theme (see F2, "Colours and themes").
 - **Done when:** both themes can be switched back and forth with nothing left in the other theme's colours; saved drawings and indicators look right in both; README shows a screenshot of each.
 - **As built (2026-12-10):**
-  - `frontend/src/theme.ts` holds each theme's chart, price-bar, canvas and default line colours and formats; the page's colours are CSS variables in `style.css` under `:root` (Dark) and `:root[data-theme='mono']`. An inline script in `index.html` sets the saved theme before the first paint. Saved under `chartdesk.theme`.
+  - **Changed by the owner the same day:** a theme does not change drawings, indicator lines, the cloud or the volume profile; they start the same in both themes, and their colour, width and line style are set by hand per theme. A choice made in Dark (the base theme) is stored as before (`style` on a drawing, the line's own fields) and shows in every theme unless another theme has its own; a choice made in Mono is stored under `themeStyles.mono` on a drawing and `themes.mono` on a line, and shows in Mono only. The last style per tool is kept per theme. "Defaults" in the indicator settings resets the inputs and the current theme's line looks. The table above (drawings white, lines told apart by format, white profile) was the first version and is replaced by this. The last-price label has no line across the chart in either theme.
+  - `frontend/src/theme.ts` holds each theme's chart, price-bar and last-price colours; the page's colours are CSS variables in `style.css` under `:root` (Dark) and `:root[data-theme='mono']`. An inline script in `index.html` sets the saved theme before the first paint. Saved under `chartdesk.theme`.
   - The theme select is at the right end of the toolbar.
-  - Indicator lines now save only a chosen colour, width or style (`chartdesk.indicators` becomes `{version: 2, instances}`). A version-1 save is migrated once: values equal to the line's old default are dropped and follow the theme.
-  - Mono formats count every line of every indicator in list order (Ichimoku uses five), so removing an indicator moves the later lines up a format.
+  - Indicator lines now save only a chosen colour, width or style (`chartdesk.indicators` becomes `{version: 2, instances}`). A version-1 save is migrated once: values equal to the line's default are dropped.
   - A theme switch that changes candles to bars replaces the price series; the drawings and the Ichimoku cloud move to the new series, and the visible range is restored.
-  - The last-price label is a price line drawn by the app in both themes, so it stays teal or red on Mono's white bars.
+  - The last-price label is an axis label drawn by the app in both themes, so it stays teal or red on Mono's white bars.
   - The volume profile now uses the owner's TradingView settings from "Target look": 32 rows by default (new profiles only), blue and gold value area, muted rows outside it, red POC, dotted VAH and VAL, nearly transparent box. The "1d bars" label is kept.
   - A horizontal line's axis label picks black or white text for its colour.
 

@@ -240,15 +240,14 @@ export class Chart {
       : { upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false };
   }
 
-  /** The last-price label and line, coloured by the last bar's direction. */
+  /** The last-price label on the axis (no line across the chart), by the last bar's direction. */
   private updateLastPrice(): void {
     const bar = this.bars.at(-1);
     if (!bar) return;
     const options = {
       price: bar.close,
       color: bar.close >= bar.open ? this.theme.lastUp : this.theme.lastDown,
-      lineWidth: 1,
-      lineStyle: LineStyle.Dashed,
+      lineVisible: false,
       axisLabelVisible: true,
     } as const;
     if (this.lastPrice) this.lastPrice.applyOptions(options);

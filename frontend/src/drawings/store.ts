@@ -2,10 +2,12 @@
 // never pixels, so drawings survive zoom, scroll, timeframe changes and the log toggle.
 //
 // Optional fields are stored only when the owner set them; a missing field means
-// the default. A colour left on its default will follow the theme (PLAN.md F6).
+// the default. `style` is what was chosen in the base theme (Dark) and shows in
+// every theme; `themeStyles` holds another theme's own choices over it.
 
 import type { AssetClass } from '../api/client';
 import { LINE_STYLES, type LineStyleName } from '../indicators/common';
+import { BASE_THEME, THEME_NAMES, type ThemeName } from '../theme';
 
 export interface Anchor {
   time: number; // UTC epoch seconds
@@ -38,6 +40,8 @@ export type Extend = (typeof EXTENDS)[number];
 interface Common {
   id: string;
   style?: DrawingStyle;
+  /** Choices made in a theme other than the base one; they win in that theme only. */
+  themeStyles?: Partial<Record<ThemeName, DrawingStyle>>;
   hidden?: boolean;
   locked?: boolean;
   scale?: ScaleLink;
@@ -103,12 +107,18 @@ export function parseStyle(raw: unknown): DrawingStyle | undefined {
 
 /** A well-formed drawing with its optional fields checked: a bad value falls back to the default. */
 function clean(item: Drawing): Drawing {
-  const { style, hidden, locked, scale, ...rest } = item;
+  const { style, themeStyles, hidden, locked, scale, ...rest } = item;
   const out: Record<string, unknown> = { ...rest };
   delete out.extend;
   delete out.time;
   const parsed = parseStyle(style);
   if (parsed) out.style = parsed;
+  const own: Partial<Record<ThemeName, DrawingStyle>> = {};
+  for (const name of THEME_NAMES) {
+    const value = name === BASE_THEME ? undefined : parseStyle(themeStyles?.[name]);
+    if (value) own[name] = value;
+  }
+  if (Object.keys(own).length > 0) out.themeStyles = own;
   if (hidden === true) out.hidden = true;
   if (locked === true) out.locked = true;
   if (SCALE_LINKS.includes(scale as ScaleLink) && scale !== 'chart') out.scale = scale;
@@ -141,10 +151,13 @@ export function saveDrawings(assetClass: AssetClass, symbol: string, drawings: D
   else localStorage.setItem(key(assetClass, symbol), JSON.stringify(drawings));
 }
 
-/** The style last chosen for each tool; new drawings start with it. */
-export function loadLastStyles(): Partial<Record<DrawingKind, DrawingStyle>> {
+const lastStylesKey = (name: ThemeName): string =>
+  name === BASE_THEME ? LAST_STYLES_KEY : `${LAST_STYLES_KEY}.${name}`;
+
+/** The style last chosen for each tool in a theme; new drawings start with it. */
+export function loadLastStyles(name: ThemeName): Partial<Record<DrawingKind, DrawingStyle>> {
   try {
-    const raw = JSON.parse(localStorage.getItem(LAST_STYLES_KEY) ?? '{}') as Record<string, unknown>;
+    const raw = JSON.parse(localStorage.getItem(lastStylesKey(name)) ?? '{}') as Record<string, unknown>;
     const out: Partial<Record<DrawingKind, DrawingStyle>> = {};
     for (const kind of ['line', 'hline', 'box'] as const) {
       const style = parseStyle(raw[kind]);
@@ -156,11 +169,15 @@ export function loadLastStyles(): Partial<Record<DrawingKind, DrawingStyle>> {
   }
 }
 
-export function saveLastStyle(kind: DrawingKind, style: DrawingStyle | undefined): void {
-  const all = loadLastStyles();
+export function saveLastStyle(
+  name: ThemeName,
+  kind: DrawingKind,
+  style: DrawingStyle | undefined,
+): void {
+  const all = loadLastStyles(name);
   if (style && Object.keys(style).length > 0) all[kind] = style;
   else delete all[kind];
-  localStorage.setItem(LAST_STYLES_KEY, JSON.stringify(all));
+  localStorage.setItem(lastStylesKey(name), JSON.stringify(all));
 }
 
 /** "Hide all": one switch for every symbol, separate from each drawing's own `hidden`. */

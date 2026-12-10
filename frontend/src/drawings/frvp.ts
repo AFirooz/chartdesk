@@ -29,6 +29,18 @@ export function histogramWidth(rangeWidth: number): number {
   return Math.max(rangeWidth * WIDEST_ROW, MIN_HISTOGRAM);
 }
 
+/** The owner's TradingView profile colours. The same in every theme. */
+const COLORS = {
+  valueAreaUp: 'rgba(41, 98, 255, 0.7)',
+  valueAreaDown: 'rgba(251, 192, 45, 0.7)',
+  up: 'rgba(41, 98, 255, 0.16)',
+  down: 'rgba(120, 123, 134, 0.16)',
+  box: 'rgba(120, 123, 134, 0.04)',
+  edge: '#3a3e4a',
+  levels: '#787b86', // VAH and VAL, dotted
+  poc: '#f23645',
+};
+
 interface Entry {
   key: string;
   profile?: VolumeProfile;
@@ -150,7 +162,7 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
       const box = frame(drawing, view, profile);
       if (!box) return;
       const width = box.right - box.left;
-      const colors = theme().profile;
+      const colors = COLORS;
 
       context.fillStyle = colors.box;
       context.fillRect(box.left, box.top, width, box.bottom - box.top);
@@ -213,7 +225,7 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
         context.setLineDash([]);
       };
       const poc = profile.rows[profile.poc_row]!;
-      const dash = dashFor(colors.levelStyle, 1);
+      const dash = dashFor('dotted', 1);
       level(profile.vah, 1, colors.levels, dash);
       level(profile.val, 1, colors.levels, dash);
       level((poc.price_low + poc.price_high) / 2, 2, colors.poc, []);

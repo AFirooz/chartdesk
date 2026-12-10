@@ -21,7 +21,7 @@ import {
 import type { AssetClass, Bar } from '../api/client';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
-import { textOn, theme } from '../theme';
+import { BASE_THEME, textOn, theme } from '../theme';
 import { boxTool } from './box';
 import { ProfileCache, createFrvpTool } from './frvp';
 import { indexToTime, timeToIndex, type Pixel, type Tool, type View } from './geometry';
@@ -39,7 +39,7 @@ import {
   type Drawing,
   type DrawingKind,
 } from './store';
-import { resolveStyle } from './style';
+import { resolveStyle, themeChoices } from './style';
 import { spaceOf } from './trend';
 
 export type ToolName = 'select' | DrawingKind;
@@ -165,8 +165,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (next.kind === 'hline' && next.extend === 'right' && next.time === undefined) {
       next = { ...next, time: this.middleTime() }; // drawn before rays existed
     }
-    if (JSON.stringify(previous.style) !== JSON.stringify(next.style)) {
-      saveLastStyle(next.kind, next.style);
+    const name = theme().name;
+    const chosen = themeChoices(next, name);
+    if (JSON.stringify(themeChoices(previous, name)) !== JSON.stringify(chosen)) {
+      saveLastStyle(name, next.kind, chosen);
     }
     this.drawings = this.drawings.map((drawing) => (drawing.id === next.id ? next : drawing));
     this.changed();
@@ -380,8 +382,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       this.pending.push(anchor);
       if (this.pending.length === this.tools[this.tool].clicks) {
         const created = this.toolOf(this.tool).create(crypto.randomUUID(), this.pending, this.step);
-        const style = loadLastStyles()[created.kind];
-        const drawing = style ? { ...created, style } : created;
+        const drawing = withLastStyles(created);
         this.drawings.push(drawing);
         this.setTool('select');
         this.selected = drawing.id;
@@ -490,9 +491,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       const anchors = [...this.pending, this.hover];
       if (anchors.length === tool.clicks) {
         const preview = tool.create('preview', anchors, this.step);
-        const style = loadLastStyles()[preview.kind];
         context.globalAlpha = 0.6;
-        tool.draw(context, style ? { ...preview, style } : preview, view);
+        tool.draw(context, withLastStyles(preview), view);
         context.globalAlpha = 1;
       }
     }
@@ -511,4 +511,16 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       context.stroke();
     }
   }
+}
+
+/** A new drawing starts with the style last chosen for its tool, in Dark and in the current theme. */
+function withLastStyles(drawing: Drawing): Drawing {
+  const style = loadLastStyles(BASE_THEME)[drawing.kind];
+  const name = theme().name;
+  const own = name === BASE_THEME ? undefined : loadLastStyles(name)[drawing.kind];
+  return {
+    ...drawing,
+    ...(style ? { style } : {}),
+    ...(own ? { themeStyles: { [name]: own } } : {}),
+  };
 }

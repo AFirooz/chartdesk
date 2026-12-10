@@ -1,5 +1,5 @@
-// Shaded area between two lines (the Ichimoku cloud): the theme's "above" colour
-// where the first line is above the second, "below" where it is below. A series primitive, because the
+// Shaded area between two lines (the Ichimoku cloud): green where the first line
+// is above the second, red where it is below. The same in every theme. A series primitive, because the
 // library has no fill-between-lines series.
 
 import type {
@@ -13,8 +13,10 @@ import type {
   Time,
   UTCTimestamp,
 } from 'lightweight-charts';
-import { theme } from '../theme';
 import type { Point } from './common';
+
+const ABOVE = 'rgba(76, 175, 80, 0.14)';
+const BELOW = 'rgba(244, 67, 54, 0.14)';
 
 interface Pair {
   time: number;
@@ -107,10 +109,9 @@ export class CloudPrimitive implements ISeriesPrimitive<Time> {
         quad(dq < 0 ? above : below, x, y, y, q.x, q.ya, q.yb);
       }
     }
-    const { cloud } = theme();
-    context.fillStyle = cloud.above;
+    context.fillStyle = ABOVE;
     context.fill(above);
-    context.fillStyle = cloud.below;
+    context.fillStyle = BELOW;
     context.fill(below);
   }
 }

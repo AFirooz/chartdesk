@@ -8,7 +8,7 @@ import { lineTool } from './line';
 import { moveDrawing, priceShift } from './move';
 import { parseDrawings, type Drawing } from './store';
 import { dashFor, resolveStyle, withStyle } from './style';
-import { DARK, MONO, textOn } from '../theme';
+import { textOn } from '../theme';
 import { interpolate, spaceOf, trendPath } from './trend';
 
 const HOUR = 3600;
@@ -189,11 +189,15 @@ describe('style', () => {
     expect(resolveStyle(red)).toMatchObject({ fill: '#ff0000', line: 'dotted' });
   });
 
-  it('defaults follow the theme; a chosen colour wins in every theme', () => {
-    expect(resolveStyle(plain, MONO)).toMatchObject({ color: '#ffffff', fill: '#ffffff' });
-    const red = withStyle(plain, { color: '#ff0000' });
-    expect(resolveStyle(red, MONO).color).toBe('#ff0000');
-    expect(resolveStyle(red, DARK).color).toBe('#ff0000');
+  it('a choice made in Dark shows in every theme; one made in Mono shows in Mono only', () => {
+    expect(resolveStyle(plain, 'mono')).toEqual(resolveStyle(plain, 'dark')); // same defaults
+    const red = withStyle(plain, { color: '#ff0000', width: 3 }, 'dark');
+    const both = withStyle(red, { color: '#ffffff' }, 'mono');
+    expect(both.style).toEqual({ color: '#ff0000', width: 3 });
+    expect(both.themeStyles).toEqual({ mono: { color: '#ffffff' } });
+    expect(resolveStyle(both, 'dark')).toMatchObject({ color: '#ff0000', width: 3 });
+    expect(resolveStyle(both, 'mono')).toMatchObject({ color: '#ffffff', width: 3, fill: '#ffffff' });
+    expect(parseDrawings([both])).toEqual([both]); // survives a save
   });
 
   it('dashes scale with the width', () => {

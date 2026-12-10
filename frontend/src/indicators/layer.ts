@@ -90,8 +90,10 @@ export class IndicatorLayer {
   add(type: string): void {
     const def = defOf(type);
     if (!def) return;
-    this.instances.push(createInstance(def));
-    this.drawAll(); // in Mono the new lines take the next formats
+    const instance = createInstance(def);
+    this.instances.push(instance);
+    this.resolved = resolveLines(this.instances, theme().name);
+    this.draw(instance);
     this.changed();
   }
 
@@ -103,7 +105,7 @@ export class IndicatorLayer {
       this.drawn.delete(id);
     }
     this.instances = this.instances.filter((instance) => instance.id !== id);
-    this.drawAll(); // in Mono the later lines move up a format
+    this.resolved = resolveLines(this.instances, theme().name);
     this.changed();
   }
 
@@ -112,7 +114,7 @@ export class IndicatorLayer {
     const index = this.instances.findIndex((instance) => instance.id === next.id);
     if (index < 0) return;
     this.instances[index] = next;
-    this.resolved = resolveLines(this.instances, theme());
+    this.resolved = resolveLines(this.instances, theme().name);
     this.draw(next);
     this.changed();
   }
@@ -183,7 +185,7 @@ export class IndicatorLayer {
   }
 
   private drawAll(): void {
-    this.resolved = resolveLines(this.instances, theme());
+    this.resolved = resolveLines(this.instances, theme().name);
     for (const instance of this.instances) this.draw(instance);
   }
 
