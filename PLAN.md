@@ -558,6 +558,7 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
   - Move: anchors shift by whole bars (snapping a finer-timeframe anchor to its bar only when the move changes time) and by a ratio (log) or difference (linear). A volume profile moves in time only and keeps its last bar in range across a market closure.
   - The floating bar sits at the top centre of the chart rather than next to the drawing, so it does not jump while the chart scrolls; TradingView also shows it above the chart.
   - Until F3's right panel exists, the drawing list is a pop-over from the left toolbar.
+  - **Show on (owner, 2026-12-10):** each drawing's settings have "Show on": log and linear scale (default), log scale only, or linear scale only. Stored as `showOn: 'log' | 'linear'`, missing = both. On the other scale it is not drawn and cannot be clicked, like a hidden one; toggling log deselects it. The drawing list marks it "(log only)" / "(linear only)".
   - Hide all is per symbol (owner, 2026-12-10; it was one switch for every symbol). Picking a drawing tool turns it off, so a new drawing is never invisible.
   - Delete all moved from the left toolbar to the top right of the drawing list, as a small button (owner, 2026-12-10), so it takes two clicks plus the confirmation. It only ever touched the current symbol's drawings.
   - Delete all asks in a dialog, Cancel focused.

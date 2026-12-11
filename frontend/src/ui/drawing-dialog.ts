@@ -2,7 +2,15 @@
 // Changes apply to the chart as they are made.
 
 import { LINE_STYLES } from '../indicators/common';
-import { EXTENDS, LINE_WIDTHS, type Drawing, type Extend, type ProfileFill } from '../drawings/store';
+import {
+  EXTENDS,
+  LINE_WIDTHS,
+  SHOW_ON,
+  type Drawing,
+  type Extend,
+  type ProfileFill,
+  type ShowOn,
+} from '../drawings/store';
 import {
   DEFAULT_FILL_OPACITY,
   LINE_STYLE_LABELS,
@@ -24,6 +32,12 @@ export const EXTEND_LABELS: Record<Extend, string> = {
   left: 'Extend left',
   right: 'Extend right',
   both: 'Extend both ways',
+};
+
+export const SHOW_ON_LABELS: Record<ShowOn, string> = {
+  both: 'Log and linear scale',
+  log: 'Log scale only',
+  linear: 'Linear scale only',
 };
 
 export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) => void): void {
@@ -134,6 +148,12 @@ export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) 
     );
   }
   options.append(
+    labelled(
+      'Show on',
+      select(SHOW_ON, drawing.showOn ?? 'both', (showOn) =>
+        set({ ...drawing, showOn: showOn === 'both' ? undefined : showOn }),
+        (option) => SHOW_ON_LABELS[option]),
+    ),
     labelled('Locked', checkbox(!!drawing.locked, (locked) => set({ ...drawing, locked: locked || undefined }))),
   );
   dialog.append(options);

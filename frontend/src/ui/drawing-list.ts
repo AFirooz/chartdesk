@@ -78,7 +78,9 @@ export class DrawingList {
       const name = document.createElement('button');
       name.className = 'name';
       name.title = drawing.hidden ? 'Hidden: show it to select it' : 'Select';
-      const detail = this.source.describe(drawing);
+      const detail = [this.source.describe(drawing), drawing.showOn ? `(${drawing.showOn} only)` : '']
+        .filter(Boolean)
+        .join(' ');
       name.append(icon(KIND_ICONS[drawing.kind]), `${KIND_NAMES[drawing.kind]}${detail ? ` ${detail}` : ''}`);
       name.addEventListener('click', () => {
         if (!drawing.hidden) this.source.select(drawing.id);

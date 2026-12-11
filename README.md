@@ -121,6 +121,9 @@ press-and-drag.
   cannot be moved, resized or deleted, not even by "delete all".
 - **Hide.** A hidden drawing is not drawn and cannot be clicked. The drawing list
   (the last button on the left toolbar) shows it again.
+- **Show on.** In the settings, a drawing can show on the log scale only, the
+  linear scale only, or both (the default). The drawing list marks it
+  "(log only)" or "(linear only)".
 - **Hide all / show all** (left toolbar) hides every drawing on the current
   symbol without changing each one's own hidden setting. It is remembered per
   symbol.

@@ -37,6 +37,7 @@ import {
   saveAllHidden,
   saveDrawings,
   saveLastStyle,
+  shownOnScale,
   type Anchor,
   type Drawing,
   type DrawingKind,
@@ -142,6 +143,11 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 
   /** Redraw in the current theme, and tell the bar and list to refresh their colours. */
   restyle(): void {
+    this.changed(false);
+  }
+
+  /** After the log toggle: drawings shown on one scale only appear or go (a gone one is deselected). */
+  scaleChanged(): void {
     this.changed(false);
   }
 
@@ -325,7 +331,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 
   private isVisible(drawing: Drawing): boolean {
-    return !this.hiddenAll && !drawing.hidden;
+    return !this.hiddenAll && !drawing.hidden && shownOnScale(drawing, this.isLog());
   }
 
   /** The open time of the bar in the middle of the screen. */

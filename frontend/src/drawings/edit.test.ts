@@ -6,7 +6,7 @@ import { MONTH_STEP, fixedStep } from '../chart/step';
 import { indexToTime, timeToIndex, type View } from './geometry';
 import { lineTool } from './line';
 import { moveDrawing, priceShift } from './move';
-import { parseDrawings, type Drawing } from './store';
+import { parseDrawings, shownOnScale, type Drawing } from './store';
 import {
   dashFor,
   isFillClear,
@@ -189,6 +189,7 @@ describe('saved drawings', () => {
         locked: true,
         extend: 'right',
         scale: 'log',
+        showOn: 'log',
       },
       {
         id: '2',
@@ -199,6 +200,7 @@ describe('saved drawings', () => {
         hidden: 'yes',
         extend: 'sideways',
         scale: 'chart',
+        showOn: 'both',
       },
       { id: '3', kind: 'hline', price: 5, time: 10, extend: 'right' },
       { id: '4', kind: 'hline', price: 5, extend: 'right' }, // a ray needs a start time
@@ -211,6 +213,17 @@ describe('saved drawings', () => {
       { id: '4', kind: 'hline', price: 5 },
       { id: '5', kind: 'box', a: { time: 1, price: 2 }, b: { time: 3, price: 4 } },
     ]);
+  });
+});
+
+describe('show on', () => {
+  it('shows a drawing on both scales unless it is set to one', () => {
+    const box: Drawing = { id: '1', kind: 'box', a: { time: 1, price: 2 }, b: { time: 3, price: 4 } };
+    expect([shownOnScale(box, true), shownOnScale(box, false)]).toEqual([true, true]);
+    const logOnly: Drawing = { ...box, showOn: 'log' };
+    expect([shownOnScale(logOnly, true), shownOnScale(logOnly, false)]).toEqual([true, false]);
+    const linearOnly: Drawing = { ...box, showOn: 'linear' };
+    expect([shownOnScale(linearOnly, true), shownOnScale(linearOnly, false)]).toEqual([false, true]);
   });
 });
 

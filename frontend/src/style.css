@@ -812,21 +812,26 @@ option:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-.legend-row button {
-  height: 18px;
-  padding: 0 4px;
+.legend-row .icon-button {
+  width: 20px;
+  height: 20px;
   border: none;
-  background: none;
   color: var(--muted);
   visibility: hidden;
 }
 
-.legend-row:hover button {
+.legend-row .icon-button .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.legend-row:hover .icon-button {
   visibility: visible;
 }
 
-.legend-row button:hover {
+.legend-row .icon-button:hover:not(:disabled) {
   color: var(--text);
+  background: none;
 }
 
 /* Indicator settings dialog */

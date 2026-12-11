@@ -32,11 +32,21 @@ export type ProfileFill = (typeof PROFILE_FILLS)[number];
 export const EXTENDS = ['none', 'left', 'right', 'both'] as const;
 export type Extend = (typeof EXTENDS)[number];
 
+/** Which price scale a drawing shows on; missing = both. */
+export const SHOW_ON = ['both', 'log', 'linear'] as const;
+export type ShowOn = (typeof SHOW_ON)[number];
+
 interface Common {
   id: string;
   style?: DrawingStyle;
   hidden?: boolean;
   locked?: boolean;
+  showOn?: Exclude<ShowOn, 'both'>;
+}
+
+/** Whether the drawing shows on the current scale (its "show on" setting, not `hidden`). */
+export function shownOnScale(drawing: Drawing, log: boolean): boolean {
+  return drawing.showOn === undefined || drawing.showOn === (log ? 'log' : 'linear');
 }
 
 export type Drawing =
@@ -108,7 +118,7 @@ export function parseStyle(raw: unknown): DrawingStyle | undefined {
 
 /** A well-formed drawing with its optional fields checked: a bad value falls back to the default. */
 function clean(item: Drawing): Drawing {
-  const { style, hidden, locked, ...rest } = item;
+  const { style, hidden, locked, showOn, ...rest } = item;
   const out: Record<string, unknown> = { ...rest };
   delete out.scale; // the scale link, removed (owner, 2026-12-10): all follow the chart
   delete out.extend;
@@ -119,6 +129,7 @@ function clean(item: Drawing): Drawing {
   if (parsed) out.style = parsed;
   if (hidden === true) out.hidden = true;
   if (locked === true) out.locked = true;
+  if (showOn === 'log' || showOn === 'linear') out.showOn = showOn;
   if (item.kind === 'line' && EXTENDS.includes(item.extend as Extend) && item.extend !== 'none') {
     out.extend = item.extend;
   }

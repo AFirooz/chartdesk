@@ -227,6 +227,7 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
   onLogScale: (on) => {
     view.logScale = on;
     applyScale();
+    drawings.scaleChanged();
   },
   onTheme: (name) => applyTheme(name),
   onExportWorkspace: () => void exportToFile(),

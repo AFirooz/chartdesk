@@ -4,6 +4,7 @@
 import { formatPrice } from '../chart/price';
 import type { IndicatorLayer, LegendValue } from '../indicators/layer';
 import { defOf } from '../indicators/store';
+import { iconButton } from './icons';
 
 export class Legend {
   private readonly element = document.createElement('div');
@@ -40,11 +41,11 @@ export class Legend {
         row.append(
           title,
           values,
-          button(instance.visible ? '◉' : '○', instance.visible ? 'Hide' : 'Show', () =>
+          iconButton(instance.visible ? 'eye' : 'eyeOff', instance.visible ? 'Hide' : 'Show', () =>
             this.layer.update({ ...instance, visible: !instance.visible }),
           ),
-          button('⚙', 'Settings', () => this.openSettings(instance.id)),
-          button('✕', 'Remove', () => this.layer.remove(instance.id)),
+          iconButton('settings', 'Settings', () => this.openSettings(instance.id)),
+          iconButton('close', 'Remove', () => this.layer.remove(instance.id)),
         );
         return row;
       }),
@@ -64,12 +65,4 @@ export class Legend {
       );
     }
   }
-}
-
-function button(text: string, title: string, onClick: () => void): HTMLButtonElement {
-  const element = document.createElement('button');
-  element.textContent = text;
-  element.title = title;
-  element.addEventListener('click', onClick);
-  return element;
 }
