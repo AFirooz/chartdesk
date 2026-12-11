@@ -7,7 +7,7 @@ drag-to-draw fixed range volume profile.
 ![BTC/USD daily chart in demo mode, with made-up prices](docs/screenshot.png)
 
 **Status: milestone 7 of 10.** The chart, symbol search, seven timeframes (5m, 15m, 1h, 4h, D, W, M), the
-log scale, history scrolling, 35 indicators, three drawing tools, the fixed
+log scale, history scrolling, 121 indicators (with panes below the chart), three drawing tools, the fixed
 range volume profile and live updates work on Coinbase (crypto), Alpaca
 (stocks) and OANDA (FX) data. Schwab and FOREX.com are not built yet. The full plan is in [PLAN.md](PLAN.md).
 
@@ -81,8 +81,7 @@ Each symbol keeps its own indicators; a new symbol starts with none.
 The maths comes from the [`trading-signals`](https://github.com/bennycode/trading-signals)
 library (MIT, pinned to one version). Each indicator is a short script in
 `frontend/src/indicators/scripts/` that declares its inputs and lines and calls the
-library; there is no other definition to maintain. All of them draw on the price
-chart:
+library; there is no other definition to maintain. On the price chart:
 
 - **Moving averages:** SMA, EMA, WMA, DEMA, TEMA, HMA, RMA, SMMA, LSMA, TRIMA,
   ZLEMA, ALMA, T3, KAMA, FRAMA, VIDYA, McGinley Dynamic, Super Smoother,
@@ -91,8 +90,30 @@ chart:
 - **Stops and trend:** Supertrend, Parabolic SAR, volatility stop, Gann HiLo,
   Chandelier exit, Chande Kroll stop, Williams Alligator, Ichimoku Cloud.
 
-Indicators that need their own pane (RSI, MACD and so on) come with the pane
-below the chart.
+In a pane of their own under the chart, one pane per indicator, in the order
+added:
+
+- **Oscillators:** RSI, Stochastic, Stochastic RSI, MACD, CCI, Williams %R, ROC,
+  momentum, TRIX, TSI, Ultimate, Awesome and Accelerator oscillators, CMO, PPO,
+  APO, DPO, KST, Coppock, Connors RSI, Laguerre RSI, QQE, SMI, STC, WaveTrend,
+  Fisher transform and more.
+- **Trend strength:** ADX, ADXR, DX, Aroon, Vortex, random walk index, VHF.
+- **Volatility:** ATR, NATR, true range, Bollinger width and %B, choppiness,
+  TTM squeeze, mass index, Ulcer index, z-score and more.
+- **Volume:** volume, OBV, accumulation/distribution, Chaikin oscillator and
+  money flow, MFI, force index, Klinger, ease of movement, PVT, NVI, PVI and more.
+
+A pane has its own scale (always linear: the log toggle acts on the price chart)
+and its legend row at its top-left. Drag the line between two panes to resize
+them; the height is kept with the indicator. Hiding an indicator keeps its pane;
+removing it closes the pane. Guides such as RSI's 70 and 30 are dashed grey
+lines. Drawings and the volume profile stay on the price chart.
+
+- OBV, accumulation/distribution, PVT and Williams A/D count from the first
+  loaded bar, as TradingView counts from the first bar it has: the line's shape
+  is right, its level shifts as older history loads.
+- Histograms (MACD, Awesome oscillator, volume) are drawn as two parts, each with
+  its own colour: positive and negative, rising and falling, or up and down bars.
 
 Every line has its own colour, width (1 to 4 px), style (solid, dashed, dotted)
 and show/hide switch. Sources are open, high, low, close, hl2, hlc3 and ohlc4.

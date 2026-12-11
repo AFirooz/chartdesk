@@ -47,7 +47,7 @@ export function openIndicatorSettings(
       const current = settings?.[line.key];
       if (!current) continue;
       style.append(
-        lineRow(line.label, current, (patch) => {
+        lineRow(line.label, current, line.kind === 'histogram', (patch) => {
           instance.lines[line.key] = { ...instance.lines[line.key]!, ...patch };
           apply();
         }),
@@ -89,6 +89,7 @@ function inputControl(
 function lineRow(
   label: string,
   settings: LineSettings,
+  histogram: boolean,
   set: (patch: Partial<LineSettings>) => void,
 ): HTMLElement {
   const row = document.createElement('div');
@@ -117,6 +118,7 @@ function lineRow(
 
   const toggle = document.createElement('label');
   toggle.append(visible, name);
-  row.append(toggle, color, width, style);
+  row.append(toggle, color);
+  if (!histogram) row.append(width, style); // columns have neither
   return row;
 }

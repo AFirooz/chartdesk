@@ -78,6 +78,19 @@ export interface LineDef {
   key: string;
   label: string;
   default: LineSettings;
+  /** Drawn as columns from zero (MACD's histogram); width and style do not apply. */
+  kind?: 'histogram';
+}
+
+/**
+ * How a pane's values read on its scale and in the legend: like the symbol's prices,
+ * with K / M / B for large numbers (volume), or with a fixed number of decimals.
+ */
+export type ValueFormat = 'price' | 'compact' | number;
+
+/** An indicator in its own pane under the price chart. */
+export interface PaneDef {
+  format: ValueFormat;
 }
 
 export interface IndicatorDef {
@@ -87,6 +100,10 @@ export interface IndicatorDef {
   lines: LineDef[];
   /** Two line keys to shade between (first above second = green). */
   cloud?: [string, string];
+  /** In its own pane under the price chart; on the price chart when absent. */
+  pane?: PaneDef;
+  /** Fixed horizontal guides in the pane (RSI 30 and 70). */
+  levels?(inputs: Inputs): number[];
   /**
    * Bars of history a recursive indicator needs before its values settle.
    * Omit for indicators that only look at a fixed window.

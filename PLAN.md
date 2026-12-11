@@ -758,6 +758,17 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
 - **Script additions:** `plot` gains a histogram style (MACD), and `level` draws a fixed horizontal guide (RSI 30 and 70).
 - **What ships:** the library's remaining indicators that draw as lines or histograms in a pane (RSI, MACD, Stochastic, ATR, ADX, CCI, OBV, MFI and so on), each one a script, each in the F10 snapshot.
 - **Done when:** RSI and MACD show in panes below in both themes, with settings, hide, remove and resize; panes survive reload and a symbol switch; the price pane's log toggle, drawings and volume profile work as before.
+- **As built (2026-12-11):** 86 pane scripts, so 121 indicators in all.
+  - Script API: `s.pane({ format })` (`'price'`, `'compact'` for volumes, or a number of decimals; default 2), `s.level(value)`, `s.histogram(key, label, values, colour)`, `s.apply(indicator, values)` (a library indicator over another one's values, for signal lines) and `s.when(values, keep)` (splits values so each part has its colour). `IndicatorDef` gains `pane` and `levels(inputs)`; `LineDef` gains `kind: 'histogram'`.
+  - Histograms are two series: positive and negative (MACD, TTM squeeze, WAE, derivative oscillator), rising and falling (Awesome, Accelerator) or up and down bars (Volume). The settings dialog shows only colour and the show switch for them.
+  - Layer: a pane script's series go in a new pane at the bottom (`addSeries(..., paneIndex)`), so panes follow the order indicators were added; the library removes a pane when its last series goes. Levels are dashed price lines on the first series, kept in view by its autoscale. Values read in the pane's format in the legend and on its scale.
+  - Heights: the pane's stretch factor as a share of the price pane's (`Instance.height`, 0.05 to 20, default 0.3), read after each drag (pointerup) and set when the pane is created.
+  - Crosshair: one `CrosshairLines` per pane (series primitive, bottom z-order); the vertical line in every pane, the horizontal one only in the pane under the mouse (`paneIndex`). Detached by hand before a pane's series are removed: the library does not detach primitives on `removeSeries`, and a listener that throws stops the chart's later ones.
+  - Legend: a pane's row sits in its own box at the pane's top-left (`pane.getHTMLElement()`), moved on render, on resize and every frame while a separator is dragged.
+  - Drawings use the price pane's height (`panes()[0].getHeight()`), so clicks in a pane below draw nothing.
+  - Indicators menu filter ranks matches: the type, the name or its bracketed abbreviation equal to the text first, then names starting with it. "rsi" adds RSI, "volume" adds Volume.
+  - Scaling: ROC is shown in percent (the library gives a fraction); Stochastic RSI's K and D are SMAs of the library's raw value times 100, as on TradingView. OBV, A/D, PVT and Williams A/D are cumulative from the first loaded bar.
+  - **Skipped:** TD Sequential (counts), Swing Index and Accumulative Swing Index (a futures limit move), Market Facilitation Index (meant as coloured bars).
 
 ### Later, not planned yet
 

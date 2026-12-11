@@ -1,7 +1,7 @@
 // The list of indicators at the top-left of the chart: name, values under the
-// crosshair, and hide / settings / remove buttons.
+// crosshair, and hide / settings / remove buttons. An indicator in a pane below
+// has its row at that pane's top-left instead.
 
-import { formatPrice } from '../chart/price';
 import type { IndicatorLayer, LegendValue } from '../indicators/layer';
 import { defOf, type Instance } from '../indicators/store';
 import { iconButton } from './icons';
@@ -12,21 +12,44 @@ interface Row {
   values: HTMLElement;
 }
 
+const TOP = 6; // px from the top of a pane
+
 export class Legend {
-  private readonly element = document.createElement('div');
+  private readonly element: HTMLElement; // the price pane's rows
+  private readonly boxes = new Map<string, HTMLElement>(); // a pane indicator's row, by id
   private rows = new Map<string, Row>();
 
   constructor(
-    container: HTMLElement,
+    private readonly container: HTMLElement,
     private readonly layer: IndicatorLayer,
     private readonly openSettings: (id: string) => void,
   ) {
-    this.element.className = 'legend';
-    container.append(this.element);
-    this.element.addEventListener('mouseleave', () => {
+    this.element = this.box();
+    new ResizeObserver(() => this.place()).observe(container);
+  }
+
+  /** Move the pane rows to their panes' tops, e.g. after a pane was resized. */
+  place(): void {
+    const top = this.container.getBoundingClientRect().top;
+    for (const [id, box] of this.boxes) {
+      const pane = this.layer.paneOf(id)?.getHTMLElement();
+      if (pane) box.style.top = `${pane.getBoundingClientRect().top - top + TOP}px`;
+    }
+  }
+
+  private box(): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'legend';
+    box.addEventListener('mouseleave', () => {
       for (const row of this.rows.values()) row.values.style.minWidth = '';
       this.setValues(this.layer.valuesAt());
     });
+    this.container.append(box);
+    return box;
+  }
+
+  private hovered(): boolean {
+    return this.element.matches(':hover') || [...this.boxes.values()].some((box) => box.matches(':hover'));
   }
 
   /**
@@ -49,12 +72,30 @@ export class Legend {
         row.values.style.minWidth = `${old.values.getBoundingClientRect().width}px`;
       }
     }
-    const elements = [...rows.values()].map((row) => row.element);
+    // Rows go where their indicator is drawn; a row's box is replaced only when it changed.
+    const priceRows: HTMLElement[] = [];
+    for (const [id, row] of rows) {
+      if (!this.layer.paneOf(id)) {
+        priceRows.push(row.element);
+        continue;
+      }
+      let box = this.boxes.get(id);
+      if (!box) this.boxes.set(id, (box = this.box()));
+      if (box.firstChild !== row.element) box.replaceChildren(row.element);
+    }
+    for (const [id, box] of this.boxes) {
+      if (rows.has(id) && this.layer.paneOf(id)) continue;
+      box.remove();
+      this.boxes.delete(id);
+    }
     const current = [...this.element.children];
-    if (elements.length !== current.length || elements.some((element, i) => element !== current[i])) {
-      this.element.replaceChildren(...elements);
+    if (priceRows.length !== current.length || priceRows.some((element, i) => element !== current[i])) {
+      this.element.replaceChildren(...priceRows);
     }
     this.rows = rows;
+    this.place();
+    // The chart lays out a new pane in its own next frame, which can run after ours.
+    requestAnimationFrame(() => requestAnimationFrame(() => this.place()));
     const values = this.layer.valuesAt();
     this.paint(built, values); // a new row gets values even under the mouse
     this.setValues(values);
@@ -65,16 +106,16 @@ export class Legend {
    * change width and move the buttons from under it. They catch up when it leaves.
    */
   setValues(values: Map<string, LegendValue[]>): void {
-    if (!this.element.matches(':hover')) this.paint(this.rows, values);
+    if (!this.hovered()) this.paint(this.rows, values);
   }
 
   private paint(rows: Map<string, Row>, values: Map<string, LegendValue[]>): void {
     for (const [id, row] of rows) {
       row.values.replaceChildren(
-        ...(values.get(id) ?? []).map(({ color, value }) => {
+        ...(values.get(id) ?? []).map(({ color, text }) => {
           const span = document.createElement('span');
           span.style.color = color;
-          span.textContent = value === undefined ? '–' : formatPrice(value, this.layer.precision);
+          span.textContent = text;
           return span;
         }),
       );
@@ -95,11 +136,13 @@ export class Legend {
     const values = document.createElement('span');
     values.className = 'legend-values';
 
+    // The instance as it is when clicked: its pane height may have changed since.
+    const current = (): Instance => this.layer.list().find((item) => item.id === instance.id) ?? instance;
     row.append(
       title,
       values,
       iconButton(instance.visible ? 'eye' : 'eyeOff', instance.visible ? 'Hide' : 'Show', () =>
-        this.layer.update({ ...instance, visible: !instance.visible }),
+        this.layer.update({ ...current(), visible: !instance.visible }),
       ),
       iconButton('settings', 'Settings', () => this.openSettings(instance.id)),
       iconButton('close', 'Remove', () => this.layer.remove(instance.id)),
@@ -108,7 +151,7 @@ export class Legend {
   }
 }
 
-/** Everything a row's buttons and title depend on (the handlers close over the instance). */
+/** Everything a row's title and buttons show (not the pane height). */
 function rowKey(instance: Instance): string {
-  return JSON.stringify(instance);
+  return JSON.stringify({ ...instance, height: undefined });
 }

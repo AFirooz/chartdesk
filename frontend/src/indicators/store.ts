@@ -28,7 +28,12 @@ export interface Instance {
   inputs: Inputs;
   lines: Record<string, LineChoice>;
   visible: boolean;
+  /** A pane indicator's height, as a share of the price pane's; the default when absent. */
+  height?: number;
 }
+
+/** Pane heights kept between these shares of the price pane. */
+export const PANE_HEIGHT = { min: 0.05, max: 20 };
 
 export function defOf(type: string): IndicatorDef | undefined {
   return DEFS.find((def) => def.type === type);
@@ -68,13 +73,18 @@ export function restore(raw: unknown): Instance | null {
     lines[line.key] = choice;
   }
 
-  return {
+  const instance: Instance = {
     id: typeof saved.id === 'string' ? saved.id : crypto.randomUUID(),
     type: def.type,
     inputs,
     lines,
     visible: saved.visible !== false,
   };
+  const height = saved.height;
+  if (def.pane && typeof height === 'number' && Number.isFinite(height)) {
+    instance.height = Math.min(PANE_HEIGHT.max, Math.max(PANE_HEIGHT.min, height));
+  }
+  return instance;
 }
 
 /** The valid colour, width and style in saved data. */

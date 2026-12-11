@@ -47,6 +47,24 @@ function flat(count: number, price: number): Bar[] {
 }
 
 const BARS = fixture(200);
+
+/** Unstable for the first `wait` inputs; then the input itself. */
+class Echo implements LibraryIndicator<number> {
+  readonly inputShape = 'price';
+  seen: unknown[] = [];
+  constructor(private readonly wait: number) {}
+  get isStable(): boolean {
+    return this.seen.length > this.wait;
+  }
+  add(input: never): number {
+    this.seen.push(input);
+    return input as number;
+  }
+  getRequiredInputs(): number {
+    return this.wait + 1;
+  }
+}
+
 const defaults = (def: ScriptDef): Inputs => createInstance(def).inputs;
 const real = (points: Point[]) => points.filter((p) => !Number.isNaN(p.value));
 const round = (value: number): number => Number(value.toPrecision(10));
@@ -119,23 +137,6 @@ describe('indicator scripts', () => {
 });
 
 describe('the adapter (s.run)', () => {
-  /** Unstable for the first `wait` inputs; then the input itself. */
-  class Echo implements LibraryIndicator<number> {
-    readonly inputShape = 'price';
-    seen: unknown[] = [];
-    constructor(private readonly wait: number) {}
-    get isStable(): boolean {
-      return this.seen.length > this.wait;
-    }
-    add(input: never): number {
-      this.seen.push(input);
-      return input as number;
-    }
-    getRequiredInputs(): number {
-      return this.wait + 1;
-    }
-  }
-
   it('leaves out results until the indicator is stable, and keeps each on its bar', () => {
     const def = script({ type: 'echo', name: 'Echo', short: 'E' }, (s) => {
       s.plot('echo', 'Echo', s.run(new Echo(2), 'high'), '#ffffff');
@@ -168,6 +169,43 @@ describe('the adapter (s.run)', () => {
     const out = def.compute(BARS.slice(0, 3), {}, step);
     expect(out.gap!.map((p) => p.value)).toEqual([1, NaN, 3]);
     expect(out.ahead!.map((p) => p.time)).toEqual([BARS[2]!.time, BARS[2]!.time + DAY]);
+  });
+});
+
+describe('panes, levels and histograms', () => {
+  const byType = (type: string) => SCRIPTS.find((def) => def.type === type)!;
+
+  it('puts oscillators in a pane, with their levels, and keeps averages on the price chart', () => {
+    expect(byType('rsi').pane).toEqual({ format: 2 });
+    expect(byType('rsi').levels!({})).toEqual([70, 50, 30]);
+    expect(byType('atr').pane).toEqual({ format: 'price' });
+    expect(byType('atr').levels).toBeUndefined();
+    expect(byType('sma').pane).toBeUndefined();
+    expect(byType('ichimoku').pane).toBeUndefined();
+  });
+
+  it('splits a histogram by sign, so each part has its colour', () => {
+    const macd = byType('macd');
+    expect(macd.lines.map((l) => [l.key, l.kind])).toEqual([
+      ['up', 'histogram'],
+      ['down', 'histogram'],
+      ['macd', undefined],
+      ['signal', undefined],
+    ]);
+    const output = macd.compute(BARS, defaults(macd), step);
+    expect(real(output.up!).every((p) => p.value >= 0)).toBe(true);
+    expect(real(output.down!).every((p) => p.value < 0)).toBe(true);
+    expect(real(output.up!).length + real(output.down!).length).toBe(real(output.macd!).length);
+  });
+
+  it('feeds another series to a library indicator, keeping its gaps', () => {
+    const def = script({ type: 'apply', name: 'Apply', short: 'A' }, (s) => {
+      s.plot('out', 'Out', s.apply(new Echo(1), [null, 1, 2, null, 3]), '#ffffff');
+      s.plot('kept', 'Kept', s.when([1, -2, 3, null], (v) => v > 0), '#ffffff');
+    });
+    const out = def.compute(BARS.slice(0, 5), {}, step);
+    expect(out.out!.map((p) => p.value)).toEqual([2, NaN, 3]);
+    expect(out.kept!.map((p) => p.value)).toEqual([1, NaN, 3]);
   });
 });
 

@@ -14,3 +14,14 @@ export function formatPrice(value: number, precision: number): string {
   }
   return format.format(value);
 }
+
+const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
+
+/**
+ * An indicator value as its pane reads it: like a price of the symbol, compact
+ * (12.35M, for volumes), or with a fixed number of decimals.
+ */
+export function formatValue(value: number, format: 'price' | 'compact' | number, precision: number): string {
+  if (format === 'compact') return compact.format(value);
+  return formatPrice(value, format === 'price' ? precision : format);
+}

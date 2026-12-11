@@ -18,26 +18,14 @@ import {
   type SeriesType,
   type Time,
   type UTCTimestamp,
-} from "lightweight-charts";
-import {
-  fetchBars,
-  type AssetClass,
-  type Bar,
-  type Instrument,
-  type Timeframe,
-} from "../api/client";
-import type { Theme } from "../theme";
-import { fitWithoutSpikes } from "./autoscale";
-import { LiveFeed, mergeBar, type LiveMode } from "./live";
-import { formatPrice } from "./price";
-import { CrosshairLines } from "./crosshair";
-import {
-  crosshairKind,
-  formatCrosshair,
-  formatTick,
-  type CrosshairKind,
-  type TickKind,
-} from "./time";
+} from 'lightweight-charts';
+import { fetchBars, type AssetClass, type Bar, type Instrument, type Timeframe } from '../api/client';
+import type { Theme } from '../theme';
+import { fitWithoutSpikes } from './autoscale';
+import { LiveFeed, mergeBar, type LiveMode } from './live';
+import { formatPrice } from './price';
+import { CrosshairLines } from './crosshair';
+import { crosshairKind, formatCrosshair, formatTick, type CrosshairKind, type TickKind } from './time';
 
 const LOAD_MORE_WHEN_BARS_LEFT = 150; // fetch older bars when this few remain off-screen
 const INITIAL_VISIBLE_BARS = 200;
@@ -45,11 +33,11 @@ const DEFAULT_BARS = 1000;
 const MAX_BARS_PER_REQUEST = 5000; // the API's limit
 
 const TICK_KINDS: Record<TickMarkType, TickKind> = {
-  [TickMarkType.Year]: "year",
-  [TickMarkType.Month]: "month",
-  [TickMarkType.DayOfMonth]: "day",
-  [TickMarkType.Time]: "time",
-  [TickMarkType.TimeWithSeconds]: "time",
+  [TickMarkType.Year]: 'year',
+  [TickMarkType.Month]: 'month',
+  [TickMarkType.DayOfMonth]: 'day',
+  [TickMarkType.Time]: 'time',
+  [TickMarkType.TimeWithSeconds]: 'time',
 };
 
 function toCandle(bar: Bar): CandlestickData<Time> {
@@ -66,11 +54,7 @@ function toCandle(bar: Bar): CandlestickData<Time> {
 function chartColors(theme: Theme): DeepPartial<ChartOptions> {
   const { background, text, border, crosshair, crosshairLabel } = theme.chart;
   // The lines are drawn behind the chart by CrosshairLines; the library keeps the labels.
-  const line = {
-    color: crosshair,
-    visible: false,
-    labelBackgroundColor: crosshairLabel,
-  } as const;
+  const line = { color: crosshair, visible: false, labelBackgroundColor: crosshairLabel } as const;
   return {
     layout: { background: { color: background }, textColor: text },
     grid: { vertLines: { visible: false }, horzLines: { visible: false } },
@@ -106,18 +90,14 @@ export class Chart {
   private bars: Bar[] = [];
   private hasMore = false;
   private loadingOlder = false;
-  private crosshair: CrosshairKind = "time";
+  private crosshair: CrosshairKind = 'time';
   private readonly crosshairLines: CrosshairLines;
   private theme: Theme;
   private priceFormat?: PriceFormat;
   private lastPrice?: IPriceLine;
   // Bumped on every show(); responses from an earlier symbol or timeframe are dropped.
   private generation = 0;
-  private current?: {
-    assetClass: AssetClass;
-    symbol: string;
-    timeframe: Timeframe;
-  };
+  private current?: { assetClass: AssetClass; symbol: string; timeframe: Timeframe };
 
   constructor(container: HTMLElement, theme: Theme) {
     this.theme = theme;
@@ -146,14 +126,10 @@ export class Chart {
           formatTick(time as number, TICK_KINDS[type]),
       },
       localization: {
-        timeFormatter: (time: Time) =>
-          formatCrosshair(time as number, this.crosshair),
+        timeFormatter: (time: Time) => formatCrosshair(time as number, this.crosshair),
       },
     });
-    this.crosshairLines = new CrosshairLines(
-      this.api,
-      () => this.theme.chart.crosshair,
-    );
+    this.crosshairLines = new CrosshairLines(this.api, () => this.theme.chart.crosshair);
     this.series = this.addPriceSeries();
     this.api.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       if (!range) return;
@@ -166,32 +142,18 @@ export class Chart {
   }
 
   /** Load and display a symbol. Rejects with ApiError; the previous chart stays on failure. */
-  async show(
-    assetClass: AssetClass,
-    symbol: string,
-    timeframe: Timeframe,
-  ): Promise<Instrument> {
+  async show(assetClass: AssetClass, symbol: string, timeframe: Timeframe): Promise<Instrument> {
     const generation = ++this.generation;
-    const response = await fetchBars(
-      assetClass,
-      symbol,
-      timeframe,
-      undefined,
-      this.minBars,
-    );
+    const response = await fetchBars(assetClass, symbol, timeframe, undefined, this.minBars);
     if (generation !== this.generation) return response.instrument;
 
-    this.current = {
-      assetClass,
-      symbol: response.instrument.symbol,
-      timeframe,
-    };
+    this.current = { assetClass, symbol: response.instrument.symbol, timeframe };
     this.bars = response.bars;
     this.hasMore = response.has_more;
     this.crosshair = crosshairKind(timeframe);
     const precision = response.instrument.price_precision;
     this.priceFormat = {
-      type: "custom",
+      type: 'custom',
       minMove: 10 ** -precision,
       formatter: (price: number) => formatPrice(price, precision),
     };
@@ -199,7 +161,7 @@ export class Chart {
     this.instrument = response.instrument;
     this.startLive();
     // A price scale dragged by hand on the last chart would not fit this one.
-    this.api.priceScale("right").applyOptions({ autoScale: true });
+    this.api.priceScale('right').applyOptions({ autoScale: true });
     this.publish();
     const count = this.bars.length;
     this.api.timeScale().setVisibleLogicalRange({
@@ -217,18 +179,14 @@ export class Chart {
    * - `future`: bars drawn past the last candle, kept in view on load.
    */
   setNeeds(needs: { minBars: number; lead: number; future: number }): void {
-    this.minBars = Math.min(
-      Math.max(needs.minBars, DEFAULT_BARS),
-      MAX_BARS_PER_REQUEST,
-    );
+    this.minBars = Math.min(Math.max(needs.minBars, DEFAULT_BARS), MAX_BARS_PER_REQUEST);
     this.leadBars = needs.lead;
     this.futureBars = needs.future;
     this.ensureMinBars();
   }
 
   private ensureMinBars(): void {
-    if (this.bars.length > 0 && this.bars.length < this.minBars)
-      void this.loadOlder();
+    if (this.bars.length > 0 && this.bars.length < this.minBars) void this.loadOlder();
   }
 
   /**
@@ -269,25 +227,14 @@ export class Chart {
         const info = original();
         const range = this.api.timeScale().getVisibleLogicalRange();
         if (!info?.priceRange || !range) return info;
-        const fit = fitWithoutSpikes(
-          this.bars,
-          Math.floor(range.from),
-          Math.ceil(range.to),
-        );
+        const fit = fitWithoutSpikes(this.bars, Math.floor(range.from), Math.ceil(range.to));
         if (!fit) return info;
-        return {
-          ...info,
-          priceRange: { minValue: fit.min, maxValue: fit.max },
-        };
+        return { ...info, priceRange: { minValue: fit.min, maxValue: fit.max } };
       },
     };
     const series =
-      this.theme.priceBars === "bars"
-        ? this.api.addSeries(BarSeries, {
-            ...common,
-            openVisible: true,
-            thinBars: true,
-          })
+      this.theme.priceBars === 'bars'
+        ? this.api.addSeries(BarSeries, { ...common, openVisible: true, thinBars: true })
         : this.api.addSeries(CandlestickSeries, common);
     series.attachPrimitive(this.crosshairLines); // first, so under every other primitive
     return series;
@@ -295,15 +242,9 @@ export class Chart {
 
   private seriesColors(): Record<string, string | boolean> {
     const { up, down } = this.theme;
-    return this.theme.priceBars === "bars"
+    return this.theme.priceBars === 'bars'
       ? { upColor: up, downColor: down }
-      : {
-          upColor: up,
-          downColor: down,
-          wickUpColor: up,
-          wickDownColor: down,
-          borderVisible: false,
-        };
+      : { upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false };
   }
 
   /** The last-price label on the axis (no line across the chart), by the last bar's direction. */
@@ -321,7 +262,7 @@ export class Chart {
   }
 
   setLogScale(on: boolean): void {
-    this.api.priceScale("right").applyOptions({
+    this.api.priceScale('right').applyOptions({
       mode: on ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
     });
   }
@@ -336,9 +277,9 @@ export class Chart {
       (bar) => {
         if (generation !== this.generation) return;
         const merge = mergeBar(this.bars, bar);
-        if (merge === "ignore") return;
+        if (merge === 'ignore') return;
         // A new bar scrolls the chart along when its right edge is in view.
-        this.series.update(toCandle(bar), merge === "history");
+        this.series.update(toCandle(bar), merge === 'history');
         this.updateLastPrice();
         this.emit();
       },
@@ -372,12 +313,7 @@ export class Chart {
     this.loadingOlder = true;
     let loaded = false;
     try {
-      const response = await fetchBars(
-        assetClass,
-        symbol,
-        timeframe,
-        oldest.time,
-      );
+      const response = await fetchBars(assetClass, symbol, timeframe, oldest.time);
       if (generation !== this.generation) return;
       this.hasMore = response.has_more && response.bars.length > 0;
       if (response.bars.length > 0) {

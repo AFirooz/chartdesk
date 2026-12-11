@@ -183,6 +183,21 @@ interface MenuAction {
 /** A button that opens a list, with actions after a line; picking an entry closes it. */
 /** `filter`: a box at the top with this placeholder; typing shows the items
  * containing every typed word, Enter picks the first one shown. */
+/**
+ * How well a menu item matches what was typed, best first; null when it does not.
+ * Every word must appear in the name or the type. 0: the type, the name or its
+ * abbreviation in brackets is exactly what was typed; 1: the name starts with it.
+ */
+export function matchRank(item: MenuItem, typed: string): number | null {
+  const query = typed.trim().toLowerCase().replace(/\s+/g, ' ');
+  const label = item.label.toLowerCase();
+  const text = `${label} ${item.value.toLowerCase()}`;
+  if (!query.split(' ').every((word) => text.includes(word))) return null;
+  if (query === '') return 2;
+  if (item.value.toLowerCase() === query || label === query || label.includes(`(${query})`)) return 0;
+  return label.startsWith(query) ? 1 : 2;
+}
+
 function menu(
   label: string,
   items: MenuItem[],
@@ -197,6 +212,7 @@ function menu(
   const list = document.createElement('ul');
   list.hidden = true;
   const entries: [HTMLLIElement, MenuItem][] = [];
+  let shown: MenuItem[] = items; // the filter's matches, best first
   const box = document.createElement('input');
   if (filter) {
     box.type = 'search';
@@ -207,19 +223,20 @@ function menu(
     holder.append(box);
     list.append(holder);
     box.addEventListener('input', () => {
-      const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
-      for (const [entry, item] of entries) {
-        const text = item.label.toLowerCase();
-        entry.hidden = !words.every((word) => text.includes(word));
-      }
+      // Best matches first, so Enter adds what was meant ("rsi" is RSI, not Connors RSI).
+      const ranked = entries.map(([entry, item], index) => ({ entry, item, index, rank: matchRank(item, box.value) }));
+      ranked.sort((a, b) => (a.rank ?? 9) - (b.rank ?? 9) || a.index - b.index);
+      for (const { entry, rank } of ranked) entry.hidden = rank === null;
+      list.append(...ranked.map(({ entry }) => entry), ...list.querySelectorAll('li.action'));
+      shown = ranked.filter(({ rank }) => rank !== null).map(({ item }) => item);
     });
     box.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') list.hidden = true;
       if (event.key !== 'Enter') return;
-      const first = entries.find(([entry]) => !entry.hidden);
+      const first = shown[0];
       if (!first) return;
       list.hidden = true;
-      onPick(first[1].value);
+      onPick(first.value);
     });
   }
   for (const item of items) {
@@ -247,7 +264,7 @@ function menu(
     list.hidden = !list.hidden;
     if (!list.hidden && filter) {
       box.value = '';
-      for (const [entry] of entries) entry.hidden = false;
+      box.dispatchEvent(new Event('input')); // every item, in the menu's own order
       box.focus();
     }
   });

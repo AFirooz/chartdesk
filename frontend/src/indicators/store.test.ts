@@ -47,9 +47,20 @@ describe('restore', () => {
   });
 
   it('drops unknown indicator types and junk', () => {
-    expect(restore({ type: 'macd' })).toBeNull();
+    expect(restore({ type: 'no-such-indicator' })).toBeNull();
     expect(restore(null)).toBeNull();
     expect(restore('lsma')).toBeNull();
+  });
+});
+
+describe('pane height', () => {
+  it('is kept for a pane indicator, within limits, and dropped elsewhere', () => {
+    expect(restore({ type: 'rsi', height: 0.5 })!.height).toBe(0.5);
+    expect(restore({ type: 'rsi', height: 999 })!.height).toBe(20);
+    expect(restore({ type: 'rsi', height: 0 })!.height).toBe(0.05);
+    expect(restore({ type: 'rsi', height: 'tall' })!.height).toBeUndefined();
+    expect(restore({ type: 'rsi' })!).not.toHaveProperty('height');
+    expect(restore({ type: 'smma', height: 0.5 })!).not.toHaveProperty('height');
   });
 });
 

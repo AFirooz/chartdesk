@@ -316,7 +316,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       x: (time) => timeScale.logicalToCoordinate(timeToIndex(bars, step, time) as Logical),
       y: (price) => this.candles.priceToCoordinate(price),
       width: timeScale.width(),
-      height: this.container.clientHeight - timeScale.height(),
+      height: this.chart.panes()[0]?.getHeight() ?? this.container.clientHeight - timeScale.height(),
       barWidth: timeScale.options().barSpacing,
       log: this.isLog(),
     };

@@ -1,10 +1,16 @@
-// Draws the current symbol's indicator instances on the chart: one line series per
-// line, plus the cloud. Recomputes when the bars or an instance's settings change.
+// Draws the current symbol's indicator instances on the chart: one line or
+// histogram series per line, plus the cloud and the levels. An indicator with a
+// pane gets its own pane under the price chart, in the order the indicators were
+// added. Recomputes when the bars or an instance's settings change.
 
 import {
+  HistogramSeries,
   LineSeries,
   LineStyle,
+  type AutoscaleInfo,
   type IChartApi,
+  type IPaneApi,
+  type IPriceLine,
   type ISeriesApi,
   type LineData,
   type MouseEventParams,
@@ -13,11 +19,14 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import type { AssetClass, Bar } from '../api/client';
-import { formatPrice } from '../chart/price';
+import { CrosshairLines } from '../chart/crosshair';
+import { formatValue } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
+import { theme } from '../theme';
 import { CloudPrimitive } from './cloud';
-import { valueAt, type LineSettings, type LineStyleName, type Point } from './common';
+import { valueAt, type LineSettings, type LineStyleName, type Point, type ValueFormat } from './common';
 import {
+  PANE_HEIGHT,
   createInstance,
   defOf,
   loadInstances,
@@ -32,15 +41,21 @@ const STYLES: Record<LineStyleName, LineStyle> = {
   dotted: LineStyle.Dotted,
 };
 
+const PANE_SHARE = 0.3; // a new pane's height, as a share of the price pane's
+const LEVEL_COLOR = '#787b86';
+
 interface Drawn {
-  lines: Map<string, ISeriesApi<'Line'>>;
+  lines: Map<string, ISeriesApi<'Line' | 'Histogram'>>;
   cloud?: CloudPrimitive;
   output: Record<string, Point[]>;
+  levels: IPriceLine[];
+  levelValues: number[];
+  crosshair?: CrosshairLines; // a pane's own crosshair lines
 }
 
 export interface LegendValue {
   color: string;
-  value: number | undefined;
+  text: string; // the value as its pane reads it, or '–' for none
 }
 
 export class IndicatorLayer {
@@ -171,6 +186,7 @@ export class IndicatorLayer {
       const drawn = this.drawn.get(instance.id);
       if (!drawn || !instance.visible) continue;
       const values: LegendValue[] = [];
+      const format = this.formatOf(defOf(instance.type)!.pane?.format);
       for (const [key, series] of drawn.lines) {
         const settings = this.resolved.get(instance.id)![key]!;
         if (!settings.visible) continue;
@@ -180,11 +196,35 @@ export class IndicatorLayer {
           : last === undefined
             ? undefined
             : valueAt(drawn.output[key] ?? [], last);
-        values.push({ color: settings.color, value });
+        values.push({ color: settings.color, text: value === undefined ? '–' : format(value) });
       }
       out.set(instance.id, values);
     }
     return out;
+  }
+
+  /** The pane of an indicator drawn below the price chart; undefined on the price pane. */
+  paneOf(id: string): IPaneApi<Time> | undefined {
+    const drawn = this.drawn.get(id);
+    const instance = this.instances.find((item) => item.id === id);
+    if (!drawn || !instance || !defOf(instance.type)!.pane) return undefined;
+    return [...drawn.lines.values()][0]?.getPane();
+  }
+
+  /** Keep the pane heights the owner dragged, with their indicators. */
+  saveHeights(): void {
+    const price = this.chart.panes()[0]?.getStretchFactor();
+    if (!price) return;
+    let moved = false;
+    this.instances = this.instances.map((instance) => {
+      const pane = this.paneOf(instance.id);
+      if (!pane) return instance;
+      const share = Math.min(PANE_HEIGHT.max, Math.max(PANE_HEIGHT.min, pane.getStretchFactor() / price));
+      if (Math.abs(share - (instance.height ?? PANE_SHARE)) < 1e-3) return instance;
+      moved = true;
+      return { ...instance, height: share };
+    });
+    if (moved) this.changed();
   }
 
   private changed(): void {
@@ -195,6 +235,8 @@ export class IndicatorLayer {
   private undraw(id: string): void {
     const drawn = this.drawn.get(id);
     if (!drawn) return;
+    // Removing a series does not detach its primitives; the crosshair would keep listening.
+    if (drawn.crosshair) [...drawn.lines.values()][0]?.detachPrimitive(drawn.crosshair);
     for (const series of drawn.lines.values()) this.chart.removeSeries(series);
     if (drawn.cloud) this.candles.detachPrimitive(drawn.cloud);
     this.drawn.delete(id);
@@ -210,9 +252,19 @@ export class IndicatorLayer {
     const def = defOf(instance.type)!;
     let drawn = this.drawn.get(instance.id);
     if (!drawn) {
-      drawn = { lines: new Map(), output: {} };
+      drawn = { lines: new Map(), output: {}, levels: [], levelValues: [] };
+      // A pane indicator opens a new pane at the bottom; the rest go on the price pane.
+      const paneIndex = def.pane ? this.chart.panes().length : 0;
       for (const line of def.lines) {
-        drawn.lines.set(line.key, this.chart.addSeries(LineSeries));
+        const kind = line.kind === 'histogram' ? HistogramSeries : LineSeries;
+        drawn.lines.set(line.key, this.chart.addSeries(kind, {}, paneIndex));
+      }
+      if (def.pane) {
+        const first = [...drawn.lines.values()][0]!;
+        const price = this.chart.panes()[0]!;
+        first.getPane().setStretchFactor((instance.height ?? PANE_SHARE) * price.getStretchFactor());
+        drawn.crosshair = new CrosshairLines(this.chart, () => theme().chart.crosshair);
+        first.attachPrimitive(drawn.crosshair);
       }
       if (def.cloud) {
         drawn.cloud = new CloudPrimitive();
@@ -227,23 +279,30 @@ export class IndicatorLayer {
       console.error(`${def.name}: could not compute`, error); // a library error: draw nothing
       drawn.output = {};
     }
-    const precision = this.precision;
+    const format = this.formatOf(def.pane?.format);
+    const priceFormat = {
+      type: 'custom' as const,
+      minMove: def.pane?.format === 'compact' ? 1 : 10 ** -this.decimals(def.pane?.format),
+      formatter: format,
+    };
     for (const [key, series] of drawn.lines) {
       const settings = this.resolved.get(instance.id)![key]!;
-      series.applyOptions({
+      const common = {
         color: settings.color,
-        lineWidth: settings.width,
-        lineStyle: STYLES[settings.style],
         visible: instance.visible && settings.visible,
         priceLineVisible: false,
         lastValueVisible: false,
-        crosshairMarkerVisible: false,
-        priceFormat: {
-          type: 'custom',
-          minMove: 10 ** -precision,
-          formatter: (price: number) => formatPrice(price, precision),
-        },
-      });
+        priceFormat,
+      };
+      if (series.seriesType() === 'Histogram') series.applyOptions(common);
+      else {
+        series.applyOptions({
+          ...common,
+          lineWidth: settings.width,
+          lineStyle: STYLES[settings.style],
+          crosshairMarkerVisible: false,
+        });
+      }
       series.setData(
         (drawn.output[key] ?? []).map((point) =>
           Number.isNaN(point.value)
@@ -252,9 +311,51 @@ export class IndicatorLayer {
         ),
       );
     }
+    this.drawLevels(drawn, def.levels?.(instance.inputs) ?? []);
     if (drawn.cloud && def.cloud) {
       const [a, b] = def.cloud;
       drawn.cloud.setData(drawn.output[a] ?? [], drawn.output[b] ?? [], instance.visible);
     }
+  }
+
+  /** Dashed guides on the first line's series, kept in view by its autoscale. */
+  private drawLevels(drawn: Drawn, values: number[]): void {
+    const series = [...drawn.lines.values()][0];
+    if (!series || values.join() === drawn.levelValues.join()) return;
+    for (const level of drawn.levels) series.removePriceLine(level);
+    drawn.levelValues = values;
+    drawn.levels = values.map((price) =>
+      series.createPriceLine({
+        price,
+        color: LEVEL_COLOR,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: false,
+      }),
+    );
+    series.applyOptions({
+      autoscaleInfoProvider:
+        values.length === 0
+          ? undefined
+          : (original: () => AutoscaleInfo | null) => {
+              const info = original();
+              if (!info?.priceRange) return info;
+              const { minValue, maxValue } = info.priceRange;
+              return {
+                ...info,
+                priceRange: { minValue: Math.min(minValue, ...values), maxValue: Math.max(maxValue, ...values) },
+              };
+            },
+    });
+  }
+
+  private decimals(format: ValueFormat | undefined): number {
+    return typeof format === 'number' ? format : this.precision;
+  }
+
+  /** How an indicator's values read: on the price pane, like prices. */
+  private formatOf(format: ValueFormat | undefined): (value: number) => string {
+    const precision = this.precision;
+    return (value) => formatValue(value, format ?? 'price', precision);
   }
 }

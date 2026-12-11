@@ -7,6 +7,11 @@
 //     s.plot('sma', 'SMA', s.run(new SMA(length), source), '#2962ff');
 //   });
 //
+// An indicator that is not on the price scale calls `s.pane()` and draws in its own
+// pane under the chart; `s.level(70)` adds a guide there and `s.histogram` draws
+// columns (MACD). `s.apply` runs a library indicator over another one's values
+// (a signal line), and `s.when` splits values so each part gets its own colour.
+//
 // The app runs a script once with the defaults to learn its inputs and lines, and
 // builds an `IndicatorDef` from that; the settings dialog, legend, storage and
 // themes work from the def as before. A script must declare the same inputs and
@@ -27,8 +32,10 @@ import {
   type Inputs,
   type LineDef,
   type LineSettings,
+  type PaneDef,
   type Point,
   type Source,
+  type ValueFormat,
 } from './common';
 
 /** One value per bar, by bar index; indices past the last bar are bars to come. */
@@ -57,11 +64,21 @@ export interface ScriptApi {
   readonly bars: readonly Bar[];
   /** Feed every bar to a fresh library indicator; one result per bar. */
   run<R>(indicator: LibraryIndicator<R>, source?: Source): Values<R>;
+  /** Feed a series of values (another indicator's) to a fresh library indicator; gaps stay gaps. */
+  apply<R>(indicator: LibraryIndicator<R>, values: Values): Values<R>;
+  /** The values that pass `keep`, gaps elsewhere: a histogram split by colour. */
+  when(values: Values, keep: (value: number, index: number) => boolean): Values;
   /** One field of object results (bands, channels). */
   pick<R, K extends keyof R>(values: Values<R>, key: K): Values<R[K]>;
   /** Move values `bars` bars later (negative: earlier). Later values past the last bar are drawn ahead of it. */
   shift<R>(values: Values<R>, bars: number): Values<R>;
   plot(key: string, label: string, values: Values, color: string, width?: LineSettings['width']): void;
+  /** Columns from zero, e.g. MACD's histogram. */
+  histogram(key: string, label: string, values: Values, color: string): void;
+  /** Draw in a pane of its own under the price chart. `format`: how values read (default 2 decimals). */
+  pane(options?: { format?: ValueFormat }): void;
+  /** A fixed horizontal guide in the pane, e.g. RSI 70. */
+  level(value: number): void;
   /** Shade between two plotted lines: green where the first is above. */
   cloud(above: string, below: string): void;
   /** Bars of history needed before the values settle (recursive averages); the
@@ -83,13 +100,15 @@ interface Run {
   inputs: InputDef[];
   lines: LineDef[];
   cloud?: [string, string];
+  pane?: PaneDef;
+  levels: number[];
   output: Record<string, Point[]>;
   warmup: number;
 }
 
 /** Run the body once over `bars` with `values` for the inputs (defaults where missing). */
 function execute(body: ScriptBody, bars: readonly Bar[], values: Inputs, step?: Step): Run {
-  const run: Run = { inputs: [], lines: [], output: {}, warmup: 0 };
+  const run: Run = { inputs: [], lines: [], levels: [], output: {}, warmup: 0 };
   const value = <T>(def: InputDef, fallback: T): T => {
     run.inputs.push(def);
     return (values[def.key] as T | undefined) ?? fallback;
@@ -116,20 +135,31 @@ function execute(body: ScriptBody, bars: readonly Bar[], values: Inputs, step?: 
         return indicator.isStable && result !== null ? result : null;
       });
     },
+    apply<R>(indicator: LibraryIndicator<R>, values: Values): Values<R> {
+      run.warmup = Math.max(run.warmup, indicator.getRequiredInputs());
+      return values.map((value) => {
+        if (value === null) return null;
+        const result = indicator.add(value as never);
+        return indicator.isStable && result !== null ? result : null;
+      });
+    },
+    when: (values, keep) => values.map((value, index) => (value !== null && keep(value, index) ? value : null)),
     pick: (values, key) => values.map((item) => (item == null ? null : item[key])),
     shift: (values, count) =>
       count >= 0 ? [...Array<null>(count).fill(null), ...values] : values.slice(-count),
     plot(key, label, values, color, width = 1) {
       run.lines.push({ key, label, default: line(color, width) });
-      // A missing value between two values is a gap in the line: NaN.
-      const points: Point[] = [];
-      if (bars.length === 0) values = []; // learning the shape: no times to put values on
-      values.forEach((item, index) => {
-        const ok = item !== null && Number.isFinite(item);
-        if (ok || points.length > 0) points.push({ time: timeAt(index), value: ok ? item : NaN });
-      });
-      while (points.length > 0 && Number.isNaN(points.at(-1)!.value)) points.pop();
-      run.output[key] = points;
+      run.output[key] = points(values);
+    },
+    histogram(key, label, values, color) {
+      run.lines.push({ key, label, default: line(color), kind: 'histogram' });
+      run.output[key] = points(values);
+    },
+    pane({ format = 2 } = {}) {
+      run.pane = { format };
+    },
+    level(value) {
+      run.levels.push(value);
     },
     cloud(above, below) {
       run.cloud = [above, below];
@@ -138,6 +168,20 @@ function execute(body: ScriptBody, bars: readonly Bar[], values: Inputs, step?: 
       run.warmup = Math.max(run.warmup, count);
     },
   };
+
+  /** One point per value, on its bar's time. */
+  function points(values: Values): Point[] {
+      // A missing value between two values is a gap in the line: NaN.
+      const points: Point[] = [];
+      if (bars.length === 0) values = []; // learning the shape: no times to put values on
+      values.forEach((item, index) => {
+        const ok = item !== null && Number.isFinite(item);
+        if (ok || points.length > 0) points.push({ time: timeAt(index), value: ok ? item : NaN });
+      });
+      while (points.length > 0 && Number.isNaN(points.at(-1)!.value)) points.pop();
+      return points;
+  }
+
   body(api);
   return run;
 }
@@ -162,6 +206,8 @@ export function script(info: ScriptInfo, body: ScriptBody): ScriptDef {
     inputs: shape.inputs,
     lines: shape.lines,
     cloud: shape.cloud,
+    pane: shape.pane,
+    levels: shape.levels.length > 0 ? (inputs) => execute(body, [], inputs).levels : undefined,
     warmup: (inputs) => execute(body, [], inputs).warmup,
     title: info.title ?? ((inputs) => [info.short, ...shape.inputs.map((i) => inputs[i.key])].join(' ')),
     compute: (bars, inputs, step) => execute(body, bars, inputs, step).output,

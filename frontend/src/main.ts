@@ -166,6 +166,23 @@ chart.api.subscribeCrosshairMove((param) => {
 });
 legend.render();
 
+// Dragging a pane separator: the pane rows follow it, and the heights are kept after.
+let dragging = false;
+chartElement.addEventListener('pointerdown', () => {
+  dragging = true;
+  const follow = (): void => {
+    legend.place();
+    if (dragging) requestAnimationFrame(follow);
+  };
+  requestAnimationFrame(follow);
+});
+window.addEventListener('pointerup', () => {
+  if (!dragging) return;
+  dragging = false;
+  indicators.saveHeights();
+  legend.place();
+});
+
 /** Download everything as one JSON file. */
 async function exportToFile(): Promise<void> {
   const file = await exportWorkspace();
