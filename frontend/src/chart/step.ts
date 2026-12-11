@@ -1,5 +1,5 @@
 // Moving through time by whole bars of one timeframe. Used to place times past the
-// loaded bars: drawing anchors in the future, the Ichimoku projection. Most bars have
+// loaded bars: drawing anchors in the future. Most bars have
 // a fixed length; a month does not, so monthly bars step by calendar month in UTC.
 
 import type { Timeframe } from '../api/client';

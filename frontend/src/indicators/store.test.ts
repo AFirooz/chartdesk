@@ -13,7 +13,7 @@ describe('restore', () => {
   it('creates an instance with the defaults', () => {
     const instance = createInstance(LSMA);
     expect(instance.type).toBe('lsma');
-    expect(instance.inputs).toEqual({ length: 25, offset: 0, source: 'close' });
+    expect(instance.inputs).toEqual({ length: 25, source: 'close' });
     expect(instance.lines.lsma).toEqual({ visible: true }); // only chosen settings are saved
     expect(instance.visible).toBe(true);
     expect(createInstance(LSMA).id).not.toBe(instance.id);
@@ -43,7 +43,7 @@ describe('restore', () => {
   it('caps a length above the maximum and fills lines added since the save', () => {
     const instance = restore({ type: 'ichimoku', inputs: { conversion: 99999 }, lines: {} })!;
     expect(instance.inputs.conversion).toBe(1000);
-    expect(Object.keys(instance.lines)).toEqual(['tenkan', 'kijun', 'chikou', 'spanA', 'spanB']);
+    expect(Object.keys(instance.lines)).toEqual(['tenkan', 'kijun', 'spanA', 'spanB']);
   });
 
   it('drops unknown indicator types and junk', () => {

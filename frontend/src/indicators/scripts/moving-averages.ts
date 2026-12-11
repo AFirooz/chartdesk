@@ -120,27 +120,20 @@ export const kama = script({ type: 'kama', name: "Kaufman's Adaptive Moving Aver
   s.plot('kama', 'KAMA', s.run(new KAMA(length), source), '#ff5722', 2);
 });
 
-// Least Squares Moving Average: the end of a regression line fitted to the last
-// `length` values, read `offset` bars back (TradingView's ta.linreg). The library
-// fits the line; the end point is read from its slope and intercept. Same type,
-// input and line keys as before F10, so saved charts load unchanged.
-
-
+// The library's Linear Regression: a line fitted to the last `length` values,
+// plotted at its projection one bar ahead (the library's `prediction`). Same type,
+// input and line keys as before, so saved charts load.
 export const lsma = script(
   {
     type: 'lsma',
-    name: 'Least Squares Moving Average (LSMA)',
-    short: 'LSMA',
-    title: (inputs) =>
-      `LSMA ${inputs.length} ${inputs.source}${inputs.offset ? ` offset ${inputs.offset}` : ''}`,
+    name: 'Linear Regression (LSMA)',
+    short: 'LINREG',
+    alsoKnownAs: ['LINREG', 'Least Squares Moving Average', 'Linear Regression Curve'],
   },
   (s) => {
     const length = s.input.int('length', 'Length', 25, { min: 2, max: 2000 });
-    const offset = s.input.int('offset', 'Offset', 0, { min: -500, max: 500 });
     const source = s.input.source('source', 'Source', 'close');
-    const fits = s.run(new LinearRegression(length), source);
-    const ends = fits.map((fit) => (fit ? fit.intercept + fit.slope * (length - 1 - offset) : null));
-    s.plot('lsma', 'LSMA', ends, '#ab47bc', 2);
+    s.plot('lsma', 'LINREG', s.pick(s.run(new LinearRegression(length), source), 'prediction'), '#ab47bc', 2);
   },
 );
 
@@ -182,17 +175,23 @@ export const sma15 = script({ type: 'sma15', name: "Spencer's 15-Point Moving Av
   s.plot('sma15', 'SMA15', s.run(new SMA15(15), source), '#90a4ae', 2);
 });
 
-// Smoothed Moving Average (TradingView's ta.rma): seeded with the simple average
-// of the first `length` values, then Wilder's smoothing. The library's WSMA.
-// Same type, input and line keys as before F10.
-
-
-export const smma = script({ type: 'smma', name: 'Smoothed Moving Average (SMMA)', short: 'SMMA' }, (s) => {
-  const length = s.input.int('length', 'Length', 7, { min: 1, max: 2000 });
-  const source = s.input.source('source', 'Source', 'close');
-  s.warmup(length * 7); // the seed's weight is then under 0.1%
-  s.plot('smma', 'SMMA', s.run(new WSMA(length), source), '#4caf50', 2);
-});
+// The library's Wilder's Smoothed Moving Average: seeded with the simple average
+// of the first `length` values, then Wilder's smoothing (TradingView's ta.rma).
+// Same type, input and line keys as before.
+export const smma = script(
+  {
+    type: 'smma',
+    name: "Wilder's Smoothed Moving Average (SMMA)",
+    short: 'WSMA',
+    alsoKnownAs: ['WSMA', 'WWS', 'MEMA', 'Smoothed Moving Average'],
+  },
+  (s) => {
+    const length = s.input.int('length', 'Length', 7, { min: 1, max: 2000 });
+    const source = s.input.source('source', 'Source', 'close');
+    s.warmup(length * 7); // the seed's weight is then under 0.1%
+    s.plot('smma', 'WSMA', s.run(new WSMA(length), source), '#4caf50', 2);
+  },
+);
 
 export const superSmoother = script({ type: 'supersmoother', name: 'Ehlers Super Smoother', short: 'SuperSmoother' }, (s) => {
   const length = s.input.int('length', 'Length', 20, { min: 2, max: 2000 });

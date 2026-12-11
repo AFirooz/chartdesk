@@ -1,5 +1,5 @@
-// Every indicator script, in the order of the Indicators menu: the three from
-// before F10 first, then the rest by name.
+// Every indicator script, in the order of the Indicators menu: LSMA, SMMA and
+// Ichimoku first (the three from before F10), then the rest by name.
 //
 // Each file here holds the scripts of one category, one `export const` each, and
 // every export of every file is loaded: a new script needs no entry here. To find

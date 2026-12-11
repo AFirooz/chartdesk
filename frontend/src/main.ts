@@ -243,7 +243,7 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
   onExportWorkspace: () => void exportToFile(),
   onImportWorkspace: importFromFile,
 },
-  DEFS.map((def) => ({ value: def.type, label: def.name })),
+  DEFS.map((def) => ({ value: def.type, label: def.name, alsoKnownAs: def.alsoKnownAs })),
   THEME_NAMES.map((name) => ({ value: name, label: THEMES[name].label })),
   storageMode() === 'file'
     ? 'Saved in the workspace file on the backend (data/workspace.json by default)'

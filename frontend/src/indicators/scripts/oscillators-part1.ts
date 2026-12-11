@@ -240,7 +240,7 @@ export const macd = script({ type: 'macd', name: 'Moving Average Convergence Div
   s.plot('signal', 'Signal', s.pick(out, 'signal'), '#ff6d00');
 });
 
-export const momentum = script({ type: 'mom', name: 'Momentum', short: 'Mom' }, (s) => {
+export const momentum = script({ type: 'mom', name: 'Momentum', short: 'Mom', alsoKnownAs: ['MOM', 'MTM'] }, (s) => {
   const length = s.input.int('length', 'Length', 10, { min: 1, max: 2000 });
   const source = s.input.source('source', 'Source', 'close');
   s.pane({ format: 'price' });

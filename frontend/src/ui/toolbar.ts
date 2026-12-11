@@ -17,6 +17,8 @@ import { SymbolSearch } from './search';
 export interface MenuItem {
   value: string;
   label: string;
+  /** Other names the filter also matches; not shown. */
+  alsoKnownAs?: string[];
 }
 
 export interface ToolbarHandlers {
@@ -185,17 +187,20 @@ interface MenuAction {
  * containing every typed word, Enter picks the first one shown. */
 /**
  * How well a menu item matches what was typed, best first; null when it does not.
- * Every word must appear in the name or the type. 0: the type, the name or its
- * abbreviation in brackets is exactly what was typed; 1: the name starts with it.
+ * Every word must appear in the name, the type or the other names. 0: the type, the
+ * name, its abbreviation in brackets or another name is exactly what was typed;
+ * 1: the name or another name starts with it.
  */
 export function matchRank(item: MenuItem, typed: string): number | null {
   const query = typed.trim().toLowerCase().replace(/\s+/g, ' ');
   const label = item.label.toLowerCase();
-  const text = `${label} ${item.value.toLowerCase()}`;
+  const others = (item.alsoKnownAs ?? []).map((name) => name.toLowerCase());
+  const text = [label, item.value.toLowerCase(), ...others].join(' ');
   if (!query.split(' ').every((word) => text.includes(word))) return null;
   if (query === '') return 2;
-  if (item.value.toLowerCase() === query || label === query || label.includes(`(${query})`)) return 0;
-  return label.startsWith(query) ? 1 : 2;
+  const exact = [item.value.toLowerCase(), label, ...others];
+  if (exact.includes(query) || label.includes(`(${query})`)) return 0;
+  return [label, ...others].some((name) => name.startsWith(query)) ? 1 : 2;
 }
 
 function menu(

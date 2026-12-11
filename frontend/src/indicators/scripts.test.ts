@@ -1,16 +1,13 @@
 // Every indicator script over one fixture of made-up bars (PLAN.md F10, "Trusting
 // the numbers"): a committed snapshot of the values, the layer's rules for every
-// script, and our own LSMA, SMMA and Ichimoku as references.
+// script.
 
 import { describe, expect, it } from 'vitest';
 import type { Bar } from '../api/client';
 import { fixedStep } from '../chart/step';
-import { ichimoku } from './ichimoku';
-import { lsma } from './lsma';
 import { createInstance } from './store';
 import { script, shapeOf, type LibraryIndicator, type ScriptDef } from './script';
 import { SCRIPTS } from './scripts';
-import { smma } from './smma';
 import type { Inputs, Point } from './common';
 
 const DAY = 86_400;
@@ -229,39 +226,5 @@ describe('identities', () => {
     const sma = SCRIPTS.find((def) => def.type === 'sma')!;
     const out = sma.compute(BARS, { length: 1, source: 'hl2' }, step).sma!;
     expect(out.map((p) => p.value)).toEqual(BARS.map((b) => (b.high + b.low) / 2));
-  });
-});
-
-describe('our own maths as references', () => {
-  const byType = (type: string) => SCRIPTS.find((def) => def.type === type)!;
-  const close = (actual: Point[], expected: Point[]) => {
-    expect(actual.map((p) => p.time)).toEqual(expected.map((p) => p.time));
-    actual.forEach((p, i) => expect(p.value).toBeCloseTo(expected[i]!.value, 9));
-  };
-
-  it.each([
-    [25, 0, 'close'],
-    [9, 3, 'hl2'],
-    [2, -4, 'open'],
-  ] as const)('LSMA %i offset %i %s matches lsma.ts', (length, offset, source) => {
-    close(byType('lsma').compute(BARS, { length, offset, source }, step).lsma!, lsma(BARS, length, source, offset));
-  });
-
-  it.each([
-    [7, 'close'],
-    [1, 'high'],
-    [30, 'ohlc4'],
-  ] as const)('SMMA %i %s matches smma.ts', (length, source) => {
-    close(byType('smma').compute(BARS, { length, source }, step).smma!, smma(BARS, length, source));
-  });
-
-  it.each([
-    [9, 26, 52, 26],
-    [5, 10, 20, 1],
-  ])('Ichimoku %i %i %i %i matches ichimoku.ts', (conversion, base, spanB, displacement) => {
-    const inputs = { conversion, base, spanB, displacement };
-    const ours = ichimoku(BARS, inputs, step);
-    const output = byType('ichimoku').compute(BARS, inputs, step);
-    for (const key of ['tenkan', 'kijun', 'chikou', 'spanA', 'spanB'] as const) close(output[key]!, ours[key]);
   });
 });

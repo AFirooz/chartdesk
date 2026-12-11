@@ -96,6 +96,8 @@ export interface PaneDef {
 export interface IndicatorDef {
   type: string;
   name: string;
+  /** Other names the Indicators menu filter also matches, e.g. "SMMA" for WSMA. */
+  alsoKnownAs?: string[];
   inputs: InputDef[];
   lines: LineDef[];
   /** Two line keys to shade between (first above second = green). */

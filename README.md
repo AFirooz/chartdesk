@@ -70,7 +70,8 @@ the same workspace, and it survives restarts. `data/` is never committed.
 ## Indicators
 
 The **Indicators** button adds one to the chart; type in the box at the top of
-the menu to filter it, Enter adds the first match. Add the same one again for a
+the menu to filter it (it also matches other names, e.g. "SMMA", "LSMA" or "least
+squares"), Enter adds the first match. Add the same one again for a
 second instance. Each appears in the legend at the top-left of the chart, with
 its values under the crosshair. Hover a legend row for hide, settings and remove;
 double-clicking the name also opens settings. Settings apply as you change them
@@ -86,7 +87,7 @@ category, one file each (oscillators in two parts), and every script in the fold
 is loaded. To find one: `grep -rn "type: 'rsi'" frontend/src/indicators/scripts`.
 On the price chart:
 
-- **Moving averages:** SMA, EMA, WMA, DEMA, TEMA, HMA, RMA, SMMA, LSMA, TRIMA,
+- **Moving averages:** SMA, EMA, WMA, DEMA, TEMA, HMA, RMA, Wilder's (SMMA), Linear Regression (LSMA), TRIMA,
   ZLEMA, ALMA, T3, KAMA, FRAMA, VIDYA, McGinley Dynamic, Super Smoother,
   Spencer's 15-point, VWMA, MAMA/FAMA, Hilbert trendline, dual moving average.
 - **Bands and channels:** Bollinger, Keltner, Donchian, acceleration bands.
@@ -122,9 +123,12 @@ Every line has its own colour, width (1 to 4 px), style (solid, dashed, dotted)
 and show/hide switch. Sources are open, high, low, close, hl2, hlc3 and ohlc4.
 Switching theme does not change them.
 
-- LSMA matches TradingView's `ta.linreg(source, length, offset)` and SMMA matches
-  `ta.rma`; tests check both, and Ichimoku, against the app's own maths. Ichimoku draws the spans `displacement - 1` bars ahead and the
-  lagging line `displacement - 1` bars back, as TradingView does.
+- Wilder's Smoothed Moving Average, Linear Regression and Ichimoku are the
+  library's own, as it defines them. Wilder's matches TradingView's `ta.rma`.
+  Linear Regression is plotted at the fitted line's projection one bar ahead, so it
+  runs one slope ahead of TradingView's LSMA, and has no offset. Ichimoku's lines
+  start once the longest window (Span B, 52) is full, and the spans are drawn on
+  their own bar: no displacement, no lagging line.
 - Recursive averages (EMA, SMMA, Supertrend and others) need history before the
   visible bars to settle; the chart loads extra bars for them (7 lengths for
   SMMA, 1,400 for SMMA 200). On a symbol with less history than that, early
@@ -134,9 +138,6 @@ Switching theme does not change them.
   an up trend and a red one in a down trend, with a gap at each flip.
 - The Alligator's lines end on the last bar; TradingView draws them a few bars
   ahead.
-- The Ichimoku cloud is projected past the last bar by stepping the timeframe,
-  which ignores nights and weekends on stocks and FX. On M it steps by calendar
-  month.
 
 ## Drawings
 

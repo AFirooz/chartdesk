@@ -90,6 +90,8 @@ export interface ScriptInfo {
   type: string; // saved with each instance; never change it
   name: string; // in the Indicators menu and the settings dialog
   short: string; // starts the legend title, followed by the input values
+  /** Other names the Indicators menu filter also matches (abbreviations, older names). */
+  alsoKnownAs?: string[];
   /** Legend title, when the input values alone do not read well. */
   title?: (inputs: Inputs) => string;
 }
@@ -203,6 +205,7 @@ export function script(info: ScriptInfo, body: ScriptBody): ScriptDef {
     body,
     type: info.type,
     name: info.name,
+    alsoKnownAs: info.alsoKnownAs,
     inputs: shape.inputs,
     lines: shape.lines,
     cloud: shape.cloud,
