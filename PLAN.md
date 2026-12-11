@@ -503,7 +503,7 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 ## Owner's additions (2026-12-08)
 
-Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3, F4, F5. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4, F5, then F8 and F9 (small, may be pulled forward when the owner asks). Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
 
 ### F1. Log scale: audit and make it correct
 
@@ -570,6 +570,13 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
 - **New symbols:** a symbol with no saved indicators starts from a default indicator set, which the owner saves from any chart ("Save as default"). Until one is saved, the default is empty.
 - **Not included:** live prices or daily change in the list rows. That needs quotes for every listed symbol and would hit Alpaca's 30-symbol stream limit; ask before adding it.
 - **Done when:** a list of symbols across asset classes loads each one with its own drawings, indicators and timeframe, and survives reload.
+- **As built (2026-12-10):**
+  - All saved state now goes through `frontend/src/storage.ts` (`load`, `save`, `forget`, and `loadText`/`saveText` for the theme, which `index.html` reads before the scripts). F5 changes only that module. Reads never throw.
+  - List: `chartdesk.symbols`, `[{assetClass, symbol}]`, no duplicates (`frontend/src/watchlist.ts`); panel state `chartdesk.panelOpen`, open by default. UI in `frontend/src/ui/symbol-panel.ts`: header with "+" (disabled when the current symbol is listed), an asset-class select and search box that add without opening, rows with the asset class, × on hover, HTML drag and drop, the current symbol outlined. An empty list shows a hint.
+  - Indicators: `chartdesk.indicators.{assetClass}.{symbol}`; the default set `chartdesk.indicators.default`. A symbol without its own key shows the default, so a later "Save as default" also changes it; any change saves the symbol's own set, an empty one too. The single set from before F3 (`chartdesk.indicators`) is moved to the default once, so every symbol looks as before until changed. "Save as default" is the last entry of the Indicators menu and asks first.
+  - Timeframe per symbol: `timeframes` in `chartdesk.view`, keyed `assetClass:symbol`. Opening a symbol with none keeps the current timeframe.
+  - The indicator set switches before the bars are fetched, because it decides how much history to load.
+  - The drawing list stays a pop-over from the left toolbar; moving it into the panel is left for the owner to ask.
 
 ### F4. Notes per symbol
 
@@ -641,6 +648,23 @@ The owner wants to switch between looks, and likes two: the dark TradingView-lik
   - The last-price label is an axis label drawn by the app in both themes, so it stays teal or red on Mono's white bars.
   - The volume profile now uses the owner's TradingView settings from "Target look": 32 rows by default (new profiles only), blue and gold value area, muted rows outside it, red POC, dotted VAH and VAL, nearly transparent box. The "1d bars" label is kept.
   - A horizontal line's axis label picks black or white text for its colour.
+
+### F8. Transparent fills
+
+The owner (2026-12-10): allow the box inside, the highlights and the filling inside to be transparent.
+
+- Every fill can be made fully transparent: a box's fill and the volume profile's box and rows (value area and outside it).
+- One click: a "transparent" swatch in the colour picker of the floating bar and the settings dialog, next to the existing fill opacity (0 to 100% in the dialog today). The edge line stays.
+- **Done when:** a box and a volume profile can each be set transparent from the floating bar and the dialog, and it survives reload and a theme switch.
+
+### F9. Crosshair cursor
+
+The owner (2026-12-10): inside the chart, hide the mouse pointer and show a small, minimal, slightly thicker cross instead.
+
+- Over the plot area only: the pointer becomes a small cross (about 15 px, 2 px strokes, in the theme's text colour, readable on both themes). The axes, toolbars and panels keep the normal pointer.
+- The drawing layer's hover cursors (move, resize) still win over a drawing or handle.
+- The full-chart crosshair lines stay as they are.
+- **Done when:** in both themes the pointer is the small cross over the plot and normal elsewhere.
 
 ### Target look: the owner's TradingView layout
 

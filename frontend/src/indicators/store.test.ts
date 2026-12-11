@@ -1,6 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LSMA } from './lsma';
-import { createInstance, migrateV1, resolveLines, restore } from './store';
+import {
+  createInstance,
+  loadDefault,
+  loadInstances,
+  migrateV1,
+  resolveLines,
+  restore,
+  saveDefault,
+  saveInstances,
+} from './store';
 
 describe('restore', () => {
   it('creates an instance with the defaults', () => {
@@ -67,5 +76,44 @@ describe('line looks', () => {
     });
     const red = smma('a', { smma: { color: '#ff0000' } });
     expect(resolveLines([red]).get('a')!.smma).toMatchObject({ color: '#ff0000', width: 2 });
+  });
+});
+
+describe('sets per symbol', () => {
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value),
+      removeItem: (key: string) => data.delete(key),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const lsma = () => createInstance(LSMA);
+
+  it('a symbol without its own set shows the default, empty until one is saved', () => {
+    expect(loadInstances('crypto', 'BTC/USD')).toEqual([]);
+    const set = [lsma()];
+    saveDefault(set);
+    expect(loadInstances('crypto', 'BTC/USD')).toEqual(set);
+  });
+
+  it('a symbol\'s own set wins, even when empty', () => {
+    saveDefault([lsma()]);
+    const own = [lsma(), lsma()];
+    saveInstances('equity', 'AAPL', own);
+    saveInstances('crypto', 'BTC/USD', []);
+    expect(loadInstances('equity', 'AAPL')).toEqual(own);
+    expect(loadInstances('crypto', 'BTC/USD')).toEqual([]);
+    expect(loadInstances('fx', 'EUR/USD')).toHaveLength(1);
+  });
+
+  it('the one set from before F3 becomes the default', () => {
+    const old = [lsma()];
+    localStorage.setItem('chartdesk.indicators', JSON.stringify({ version: 2, instances: old }));
+    expect(loadDefault()).toEqual(old);
+    expect(localStorage.getItem('chartdesk.indicators')).toBeNull();
+    expect(loadInstances('crypto', 'ETH/USD')).toEqual(old);
   });
 });

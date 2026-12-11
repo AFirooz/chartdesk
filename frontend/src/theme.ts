@@ -6,7 +6,9 @@
 // cloud and the volume profile have the same colours in every theme; a new
 // drawing gets the theme's drawing colour, saved with it, and keeps it.
 
-export const THEME_NAMES = ['dark', 'mono'] as const;
+import { loadText, saveText } from './storage';
+
+export const THEME_NAMES =['dark', 'mono'] as const;
 export type ThemeName = (typeof THEME_NAMES)[number];
 
 export interface Theme {
@@ -80,12 +82,7 @@ const STORAGE_KEY = 'chartdesk.theme';
 let current: Theme = loadTheme();
 
 function loadTheme(): Theme {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return THEMES[saved as ThemeName] ?? DARK;
-  } catch {
-    return DARK;
-  }
+  return THEMES[loadText(STORAGE_KEY) as ThemeName] ?? DARK;
 }
 
 /** The theme in use. The canvas layers read it each time they draw. */
@@ -96,7 +93,7 @@ export function theme(): Theme {
 /** Switch theme and remember it. The caller restyles the chart and the layers. */
 export function setTheme(name: ThemeName): Theme {
   current = THEMES[name];
-  localStorage.setItem(STORAGE_KEY, name);
+  saveText(STORAGE_KEY, name);
   applyPageTheme();
   return current;
 }

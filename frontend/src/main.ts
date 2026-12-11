@@ -1,4 +1,5 @@
-// Wires the toolbar to the chart and remembers the last view.
+// Wires the toolbar, the symbol list and the layers to the chart, and remembers
+// the last view.
 
 import {
   ApiError,
@@ -15,6 +16,7 @@ import { DrawingLayer } from './drawings/layer';
 import type { Drawing } from './drawings/store';
 import { IndicatorLayer } from './indicators/layer';
 import { DEFS, defOf } from './indicators/store';
+import { load, save as store } from './storage';
 import { THEMES, THEME_NAMES, applyPageTheme, setTheme, theme, type ThemeName } from './theme';
 import { Drawbar } from './ui/drawbar';
 import { confirmDialog } from './ui/controls';
@@ -23,6 +25,7 @@ import { openDrawingSettings } from './ui/drawing-dialog';
 import { DrawingList } from './ui/drawing-list';
 import { openIndicatorSettings } from './ui/indicator-dialog';
 import { Legend } from './ui/legend';
+import { SymbolPanel } from './ui/symbol-panel';
 import { Toolbar } from './ui/toolbar';
 
 const STORAGE_KEY = 'chartdesk.view';
@@ -36,21 +39,36 @@ interface View {
   assetClass: AssetClass;
   symbols: Partial<Record<AssetClass, string>>; // last symbol per asset class
   timeframe: ChartTimeframe;
+  timeframes: Record<string, ChartTimeframe>; // last timeframe per symbol, by symbolKey
   logScale: boolean;
 }
 
+const symbolKey = (assetClass: AssetClass, symbol: string): string => `${assetClass}:${symbol}`;
+
+function validTimeframe(value: unknown): ChartTimeframe | undefined {
+  if (value === '1m') return '5m'; // 1m left the toolbar
+  return CHART_TIMEFRAMES.includes(value as ChartTimeframe) ? (value as ChartTimeframe) : undefined;
+}
+
 function loadView(): View {
-  const fallback: View = { assetClass: 'crypto', symbols: {}, timeframe: '1d', logScale: false };
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<View>;
-    const view = { ...fallback, ...saved };
-    if (!(view.assetClass in FIRST_SYMBOL)) view.assetClass = fallback.assetClass;
-    if ((view.timeframe as string) === '1m') view.timeframe = '5m'; // 1m left the toolbar
-    if (!CHART_TIMEFRAMES.includes(view.timeframe)) view.timeframe = fallback.timeframe;
-    return view;
-  } catch {
-    return fallback;
+  const fallback: View = {
+    assetClass: 'crypto',
+    symbols: {},
+    timeframe: '1d',
+    timeframes: {},
+    logScale: false,
+  };
+  const saved = load(STORAGE_KEY);
+  const view: View = { ...fallback, ...(typeof saved === 'object' ? saved : {}) };
+  if (!(view.assetClass in FIRST_SYMBOL)) view.assetClass = fallback.assetClass;
+  view.timeframe = validTimeframe(view.timeframe) ?? fallback.timeframe;
+  const timeframes: Record<string, ChartTimeframe> = {};
+  for (const [key, value] of Object.entries(view.timeframes ?? {})) {
+    const timeframe = validTimeframe(value);
+    if (timeframe) timeframes[key] = timeframe;
   }
+  view.timeframes = timeframes;
+  return view;
 }
 
 const view = loadView();
@@ -121,7 +139,7 @@ async function deleteAllDrawings(): Promise<void> {
   const count = drawings.deletableCount();
   if (count === 0) return;
   const locked = drawings.list().length - count;
-  const symbol = view.symbols[view.assetClass] ?? FIRST_SYMBOL[view.assetClass];
+  const symbol = currentSymbol();
   const message =
     `Delete ${count} drawing${count === 1 ? '' : 's'} on ${symbol}?` +
     (locked > 0 ? ` ${locked} locked drawing${locked === 1 ? ' is' : 's are'} kept.` : '');
@@ -138,16 +156,21 @@ chart.onLive = (mode, detail) => toolbar.setLive(mode, detail);
 chart.api.subscribeCrosshairMove((param) => legend.setValues(indicators.valuesAt(param)));
 legend.render();
 
+async function saveDefaultIndicators(): Promise<void> {
+  const count = indicators.list().length;
+  const message =
+    count === 0
+      ? 'Make the default empty? Symbols without indicators of their own will show none.'
+      : `Show ${count === 1 ? 'this indicator' : `these ${count} indicators`} on every symbol ` +
+        'that has none of its own?';
+  if (await confirmDialog(message, 'Save as default')) indicators.saveAsDefault();
+}
+
 const toolbar = new Toolbar(document.getElementById('toolbar')!, {
   onAddIndicator: (type) => indicators.add(type),
-  onAssetClass: (assetClass) => {
-    view.assetClass = assetClass;
-    void show();
-  },
-  onInstrument: (instrument) => {
-    view.symbols[instrument.asset_class] = instrument.symbol;
-    void show();
-  },
+  onSaveDefaultIndicators: () => void saveDefaultIndicators(),
+  onAssetClass: (assetClass) => goTo(assetClass, view.symbols[assetClass] ?? FIRST_SYMBOL[assetClass]),
+  onInstrument: (instrument) => goTo(instrument.asset_class, instrument.symbol),
   onTimeframe: (timeframe) => {
     if (timeframe === view.timeframe) return;
     view.timeframe = timeframe;
@@ -163,6 +186,22 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
   THEME_NAMES.map((name) => ({ value: name, label: THEMES[name].label })),
 );
 toolbar.setTheme(theme().name);
+
+const panel = new SymbolPanel(document.getElementById('panel')!, (item) =>
+  goTo(item.assetClass, item.symbol),
+);
+
+/** Load a symbol on its own last timeframe (or keep the current one if it has none). */
+function goTo(assetClass: AssetClass, symbol: string): void {
+  view.assetClass = assetClass;
+  view.symbols[assetClass] = symbol;
+  view.timeframe = view.timeframes[symbolKey(assetClass, symbol)] ?? view.timeframe;
+  void show();
+}
+
+function currentSymbol(): string {
+  return view.symbols[view.assetClass] ?? FIRST_SYMBOL[view.assetClass];
+}
 
 /** Restyle everything at once, without a reload and without moving the view. */
 function applyTheme(name: ThemeName): void {
@@ -186,14 +225,16 @@ function applyScale(): void {
 }
 
 function save(): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(view));
+  store(STORAGE_KEY, view);
 }
 
 let latest = 0;
 
 async function show(): Promise<void> {
   const request = ++latest;
-  const symbol = view.symbols[view.assetClass] ?? FIRST_SYMBOL[view.assetClass];
+  const symbol = currentSymbol();
+  // Before the bars: the indicators decide how much history to load.
+  indicators.setSymbol(view.assetClass, symbol);
   toolbar.setAssetClass(view.assetClass);
   toolbar.setTimeframe(view.timeframe);
   status('Loading…');
@@ -201,6 +242,9 @@ async function show(): Promise<void> {
     const instrument = await chart.show(view.assetClass, symbol, view.timeframe);
     if (request !== latest) return;
     view.symbols[view.assetClass] = instrument.symbol;
+    view.timeframes[symbolKey(view.assetClass, instrument.symbol)] = view.timeframe;
+    indicators.setSymbol(view.assetClass, instrument.symbol);
+    panel.setCurrent({ assetClass: view.assetClass, symbol: instrument.symbol });
     toolbar.setInstrument(instrument);
     document.title = `${instrument.symbol} ${TIMEFRAME_LABELS[view.timeframe]}`;
     status(null);
@@ -220,6 +264,7 @@ async function start(): Promise<void> {
     return;
   }
   toolbar.setAssetClasses(classes);
+  panel.setAssetClasses(classes);
   const enabled = classes.filter((info) => info.enabled).map((info) => info.asset_class);
   if (enabled.length === 0) {
     status('No data provider is set up. Check config.toml.', true);

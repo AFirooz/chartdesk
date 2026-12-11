@@ -1,5 +1,6 @@
-// The indicators on the chart and their settings, saved in localStorage.
-// Settings are global, not per symbol: the same indicators follow you across charts.
+// The indicators on the chart and their settings. Each symbol keeps its own set;
+// a symbol with none saved shows the default set, which the owner saves from any
+// chart ("Save as default"). Changing a symbol's indicators gives it its own set.
 //
 // A line saves only the colour, width and style the owner chose (`LineChoice`);
 // the rest are the indicator's defaults (`resolveLines`). Themes do not change them.
@@ -14,12 +15,16 @@ import {
   type LineSettings,
   type Source,
 } from './common';
+import type { AssetClass } from '../api/client';
+import { forget, load, save } from '../storage';
 import { ICHIMOKU } from './ichimoku';
 import { LSMA } from './lsma';
 import { SMMA } from './smma';
 
 export const DEFS: IndicatorDef[] = [LSMA, SMMA, ICHIMOKU];
-const STORAGE_KEY = 'chartdesk.indicators';
+const DEFAULT_KEY = 'chartdesk.indicators.default';
+/** Before F3 one set served every symbol; it becomes the default set. */
+const GLOBAL_KEY = 'chartdesk.indicators';
 const VERSION = 2; // 1 was a bare array with every line setting saved
 
 /** One indicator on the chart. Several instances of the same type are allowed. */
@@ -120,18 +125,41 @@ export function resolveLines(instances: readonly Instance[]): Map<string, Record
   return out;
 }
 
-export function loadInstances(): Instance[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
-    if (Array.isArray(saved)) return saved.map(migrateV1).filter((item) => item !== null);
-    const { version, instances } = saved as { version?: number; instances?: unknown };
-    if (version !== VERSION || !Array.isArray(instances)) return [];
-    return instances.map(restore).filter((instance) => instance !== null);
-  } catch {
-    return [];
-  }
+const symbolKey = (assetClass: AssetClass, symbol: string): string =>
+  `chartdesk.indicators.${assetClass}.${symbol}`;
+
+/** A saved set: `{version: 2, instances}`, or a version-1 bare array. */
+export function parseSet(saved: unknown): Instance[] {
+  if (Array.isArray(saved)) return saved.map(migrateV1).filter((item) => item !== null);
+  const { version, instances } = (saved ?? {}) as { version?: number; instances?: unknown };
+  if (version !== VERSION || !Array.isArray(instances)) return [];
+  return instances.map(restore).filter((instance) => instance !== null);
 }
 
-export function saveInstances(instances: Instance[]): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: VERSION, instances }));
+const wrap = (instances: readonly Instance[]) => ({ version: VERSION, instances });
+
+/** The symbol's own set, or the default set when it has none. */
+export function loadInstances(assetClass: AssetClass, symbol: string): Instance[] {
+  const own = load(symbolKey(assetClass, symbol));
+  return own === undefined ? loadDefault() : parseSet(own);
+}
+
+/** Saved even when empty, so removing every indicator does not bring the default back. */
+export function saveInstances(assetClass: AssetClass, symbol: string, instances: readonly Instance[]): void {
+  save(symbolKey(assetClass, symbol), wrap(instances));
+}
+
+export function loadDefault(): Instance[] {
+  const saved = load(DEFAULT_KEY);
+  if (saved !== undefined) return parseSet(saved);
+  const global = load(GLOBAL_KEY);
+  if (global === undefined) return [];
+  const instances = parseSet(global);
+  saveDefault(instances);
+  forget(GLOBAL_KEY);
+  return instances;
+}
+
+export function saveDefault(instances: readonly Instance[]): void {
+  save(DEFAULT_KEY, wrap(instances));
 }

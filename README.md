@@ -28,13 +28,34 @@ Open <http://127.0.0.1:5173>. BTC/USD loads from Coinbase's public API.
 - To run with no network at all, set `crypto = "fake"` in `config.toml`. The fake
   provider draws made-up prices and also serves `equity` and `fx`.
 
+## Symbol list
+
+The panel on the right holds your symbols, across asset classes, in your order.
+
+- **+** adds the symbol on the chart; the search box under it adds any symbol
+  of the chosen asset class without opening it.
+- Click a row to open it. Drag a row to reorder; hover it for × to remove it.
+- Each symbol opens on the timeframe you last used on it, with its own drawings
+  and indicators.
+- A symbol whose asset class has no data provider set up stays listed, greyed out.
+- The handle on the panel's left edge collapses it; open or closed is remembered.
+- No prices in the rows yet: that needs a quote for every listed symbol.
+
+Everything is saved in the browser (`localStorage`), so it belongs to one browser
+and one address: <http://127.0.0.1:5173> and <http://localhost:5173> are separate.
+
 ## Indicators
 
 The **Indicators** button adds one to the chart; add the same one again for a
 second instance. Each appears in the legend at the top-left of the chart, with
 its values under the crosshair. Hover a legend row for hide, settings and remove;
 double-clicking the name also opens settings. Settings apply as you change them
-and are remembered across symbols and reloads.
+and are remembered across reloads.
+
+Each symbol keeps its own indicators. A symbol you have not changed shows the
+default set; **Indicators → Save as default** makes the current chart's set the
+default. Until you save one, the default is empty. Once you add, change or remove
+an indicator on a symbol, that symbol keeps its own set, even an empty one.
 
 | Indicator | Inputs | Defaults |
 | --- | --- | --- |

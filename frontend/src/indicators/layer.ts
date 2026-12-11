@@ -1,5 +1,5 @@
-// Draws the indicator instances on the chart: one line series per line, plus the
-// cloud. Recomputes when the bars or an instance's settings change.
+// Draws the current symbol's indicator instances on the chart: one line series per
+// line, plus the cloud. Recomputes when the bars or an instance's settings change.
 
 import {
   LineSeries,
@@ -12,7 +12,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import type { Bar } from '../api/client';
+import type { AssetClass, Bar } from '../api/client';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
 import { CloudPrimitive } from './cloud';
@@ -22,6 +22,7 @@ import {
   defOf,
   loadInstances,
   resolveLines,
+  saveDefault,
   saveInstances,
   type Instance,
 } from './store';
@@ -48,7 +49,8 @@ export class IndicatorLayer {
   onChange?: () => void;
   precision = 2;
 
-  private instances: Instance[] = loadInstances();
+  private instances: Instance[] = [];
+  private symbol?: { assetClass: AssetClass; symbol: string };
   private readonly drawn = new Map<string, Drawn>();
   private bars: Bar[] = [];
   private step: Step = fixedStep(60);
@@ -57,8 +59,22 @@ export class IndicatorLayer {
   constructor(
     private readonly chart: IChartApi,
     private candles: ISeriesApi<SeriesType>,
-  ) {
+  ) {}
+
+  /** Show this symbol's indicators. Its bars follow in `setData`. */
+  setSymbol(assetClass: AssetClass, symbol: string): void {
+    if (this.symbol?.assetClass === assetClass && this.symbol.symbol === symbol) return;
+    this.symbol = { assetClass, symbol };
+    for (const id of [...this.drawn.keys()]) this.undraw(id);
+    this.instances = loadInstances(assetClass, symbol);
+    this.bars = []; // the last symbol's bars: no lines until this one's arrive
     this.drawAll();
+    this.onChange?.();
+  }
+
+  /** Use this symbol's indicators for every symbol that has none of its own. */
+  saveAsDefault(): void {
+    saveDefault(this.instances);
   }
 
   /** Every line's settings, the theme's defaults filled in. */
@@ -97,12 +113,7 @@ export class IndicatorLayer {
   }
 
   remove(id: string): void {
-    const drawn = this.drawn.get(id);
-    if (drawn) {
-      for (const series of drawn.lines.values()) this.chart.removeSeries(series);
-      if (drawn.cloud) this.candles.detachPrimitive(drawn.cloud);
-      this.drawn.delete(id);
-    }
+    this.undraw(id);
     this.instances = this.instances.filter((instance) => instance.id !== id);
     this.resolved = resolveLines(this.instances);
     this.changed();
@@ -179,8 +190,16 @@ export class IndicatorLayer {
   }
 
   private changed(): void {
-    saveInstances(this.instances);
+    if (this.symbol) saveInstances(this.symbol.assetClass, this.symbol.symbol, this.instances);
     this.onChange?.();
+  }
+
+  private undraw(id: string): void {
+    const drawn = this.drawn.get(id);
+    if (!drawn) return;
+    for (const series of drawn.lines.values()) this.chart.removeSeries(series);
+    if (drawn.cloud) this.candles.detachPrimitive(drawn.cloud);
+    this.drawn.delete(id);
   }
 
   private drawAll(): void {

@@ -2,6 +2,7 @@
 // label, theme.
 
 import {
+  ASSET_CLASS_LABELS,
   CHART_TIMEFRAMES,
   TIMEFRAME_LABELS,
   type AssetClass,
@@ -13,12 +14,6 @@ import type { LiveMode } from '../chart/live';
 import type { ThemeName } from '../theme';
 import { SymbolSearch } from './search';
 
-const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
-  crypto: 'Crypto',
-  equity: 'Stocks',
-  fx: 'FX',
-};
-
 export interface MenuItem {
   value: string;
   label: string;
@@ -26,6 +21,8 @@ export interface MenuItem {
 
 export interface ToolbarHandlers {
   onAddIndicator(type: string): void;
+  /** "Save as default": this symbol's indicators for symbols without their own. */
+  onSaveDefaultIndicators(): void;
   onAssetClass(assetClass: AssetClass): void;
   onInstrument(instrument: Instrument): void;
   onTimeframe(timeframe: ChartTimeframe): void;
@@ -99,7 +96,13 @@ export class Toolbar {
       this.search.element,
       timeframes,
       this.logButton,
-      menu('Indicators', indicators, handlers.onAddIndicator),
+      menu('Indicators', indicators, handlers.onAddIndicator, [
+        {
+          label: 'Save as default',
+          title: "Show this chart's indicators on every symbol that has none of its own",
+          onPick: handlers.onSaveDefaultIndicators,
+        },
+      ]),
       this.name,
       spacer,
       this.live,
@@ -160,8 +163,19 @@ export class Toolbar {
   }
 }
 
-/** A button that opens a list; picking an item closes it. */
-function menu(label: string, items: MenuItem[], onPick: (value: string) => void): HTMLElement {
+interface MenuAction {
+  label: string;
+  title: string;
+  onPick(): void;
+}
+
+/** A button that opens a list, with actions after a line; picking an entry closes it. */
+function menu(
+  label: string,
+  items: MenuItem[],
+  onPick: (value: string) => void,
+  actions: MenuAction[] = [],
+): HTMLElement {
   const root = document.createElement('div');
   root.className = 'menu';
   const button = document.createElement('button');
@@ -174,6 +188,17 @@ function menu(label: string, items: MenuItem[], onPick: (value: string) => void)
     entry.addEventListener('click', () => {
       list.hidden = true;
       onPick(item.value);
+    });
+    list.append(entry);
+  }
+  for (const action of actions) {
+    const entry = document.createElement('li');
+    entry.className = 'action';
+    entry.textContent = action.label;
+    entry.title = action.title;
+    entry.addEventListener('click', () => {
+      list.hidden = true;
+      action.onPick();
     });
     list.append(entry);
   }

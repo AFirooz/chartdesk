@@ -17,6 +17,12 @@ export const TIMEFRAME_LABELS: Record<ChartTimeframe, string> = {
   '1mo': 'M',
 };
 
+export const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
+  crypto: 'Crypto',
+  equity: 'Stocks',
+  fx: 'FX',
+};
+
 export interface Instrument {
   symbol: string;
   asset_class: AssetClass;

@@ -6,6 +6,7 @@
 
 import type { AssetClass } from '../api/client';
 import { LINE_STYLES, type LineStyleName } from '../indicators/common';
+import { forget, load, save } from '../storage';
 
 export interface Anchor {
   time: number; // UTC epoch seconds
@@ -128,31 +129,23 @@ export function parseDrawings(raw: unknown): Drawing[] {
 }
 
 export function loadDrawings(assetClass: AssetClass, symbol: string): Drawing[] {
-  try {
-    return parseDrawings(JSON.parse(localStorage.getItem(key(assetClass, symbol)) ?? '[]'));
-  } catch {
-    return [];
-  }
+  return parseDrawings(load(key(assetClass, symbol)));
 }
 
 export function saveDrawings(assetClass: AssetClass, symbol: string, drawings: Drawing[]): void {
-  if (drawings.length === 0) localStorage.removeItem(key(assetClass, symbol));
-  else localStorage.setItem(key(assetClass, symbol), JSON.stringify(drawings));
+  if (drawings.length === 0) forget(key(assetClass, symbol));
+  else save(key(assetClass, symbol), drawings);
 }
 
 /** The width, line style and fill opacity last chosen for each tool; new drawings start with them. */
 export function loadLastStyles(): Partial<Record<DrawingKind, DrawingStyle>> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(LAST_STYLES_KEY) ?? '{}') as Record<string, unknown>;
-    const out: Partial<Record<DrawingKind, DrawingStyle>> = {};
-    for (const kind of ['line', 'hline', 'box'] as const) {
-      const style = parseStyle(raw[kind]);
-      if (style) out[kind] = style;
-    }
-    return out;
-  } catch {
-    return {};
+  const raw = (load(LAST_STYLES_KEY) ?? {}) as Record<string, unknown>;
+  const out: Partial<Record<DrawingKind, DrawingStyle>> = {};
+  for (const kind of ['line', 'hline', 'box'] as const) {
+    const style = parseStyle(raw[kind]);
+    if (style) out[kind] = style;
   }
+  return out;
 }
 
 export function saveLastStyle(kind: DrawingKind, style: DrawingStyle | undefined): void {
@@ -160,7 +153,7 @@ export function saveLastStyle(kind: DrawingKind, style: DrawingStyle | undefined
   const { color: _color, fill: _fill, ...kept } = style ?? {}; // colours come from the theme
   if (Object.keys(kept).length > 0) all[kind] = kept;
   else delete all[kind];
-  localStorage.setItem(LAST_STYLES_KEY, JSON.stringify(all));
+  save(LAST_STYLES_KEY, all);
 }
 
 const allHiddenKey = (assetClass: AssetClass, symbol: string): string =>
@@ -168,14 +161,10 @@ const allHiddenKey = (assetClass: AssetClass, symbol: string): string =>
 
 /** "Hide all" for one symbol, separate from each drawing's own `hidden`. */
 export function loadAllHidden(assetClass: AssetClass, symbol: string): boolean {
-  try {
-    return localStorage.getItem(allHiddenKey(assetClass, symbol)) === '1';
-  } catch {
-    return false;
-  }
+  return load(allHiddenKey(assetClass, symbol)) === 1;
 }
 
 export function saveAllHidden(assetClass: AssetClass, symbol: string, on: boolean): void {
-  if (on) localStorage.setItem(allHiddenKey(assetClass, symbol), '1');
-  else localStorage.removeItem(allHiddenKey(assetClass, symbol));
+  if (on) save(allHiddenKey(assetClass, symbol), 1);
+  else forget(allHiddenKey(assetClass, symbol));
 }

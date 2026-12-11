@@ -14,6 +14,10 @@ const PATHS = {
   list: '<path d="M6.5 5h9M6.5 9h9M6.5 13h9M3 5h.5M3 9h.5M3 13h.5"/>',
   lock: '<rect x="4" y="8" width="10" height="7.5" rx="1"/><path d="M6 8V6a3 3 0 0 1 6 0v2"/>',
   unlock: '<rect x="4" y="8" width="10" height="7.5" rx="1"/><path d="M6 8V6a3 3 0 0 1 5.8-1.1"/>',
+  plus: '<path d="M9 3.5v11M3.5 9h11"/>',
+  close: '<path d="M5 5l8 8M13 5l-8 8"/>',
+  chevronLeft: '<path d="M11 4L6 9l5 5"/>',
+  chevronRight: '<path d="M7 4l5 5-5 5"/>',
   settings:
     '<circle cx="9" cy="9" r="2.3"/><path d="M9 1.8v2.4M9 13.8v2.4M1.8 9h2.4M13.8 9h2.4M3.9 3.9l1.7 1.7M12.4 12.4l1.7 1.7M3.9 14.1l1.7-1.7M12.4 5.6l1.7-1.7"/>',
 } as const;
