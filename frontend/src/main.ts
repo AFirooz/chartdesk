@@ -159,7 +159,11 @@ chart.onData = ({ assetClass, bars, timeframe, instrument }) => {
   drawings.setContext({ assetClass, symbol: instrument.symbol, bars, step, timeframe, precision });
 };
 chart.onLive = (mode, detail) => toolbar.setLive(mode, detail);
-chart.api.subscribeCrosshairMove((param) => legend.setValues(indicators.valuesAt(param)));
+chart.api.subscribeCrosshairMove((param) => {
+  // Off the chart: wait a frame, so a mouse that moved onto the legend counts as over it.
+  if (param.time === undefined) requestAnimationFrame(() => legend.setValues(indicators.valuesAt()));
+  else legend.setValues(indicators.valuesAt(param));
+});
 legend.render();
 
 async function saveDefaultIndicators(): Promise<void> {

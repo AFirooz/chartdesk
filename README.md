@@ -176,11 +176,12 @@ press-and-drag.
 
 ## Fixed range volume profile
 
-Pick the ▤ tool, click the first bar of the range, then the last. The app draws
-a histogram of volume by price for that range:
+Pick the ▤ tool, click the first bar of the range, then the last. Both edges
+snap to loaded bars (never past the last bar), and a range covers at least two
+bars. The app draws a histogram of volume by price for that range:
 
 - rows start at the left edge of the range; the longest takes 30% of its width,
-  and at least 60 px, so a range one bar wide still shows a histogram;
+  and at least 60 px, so a narrow range still shows a histogram;
 - each row is split into up volume and down volume (blue and gold inside the
   value area). A bar counts as up when it closed at or above its
   open; no data source here gives the direction of each trade;

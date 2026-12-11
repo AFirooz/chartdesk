@@ -16,7 +16,7 @@ import type { AssetClass, Bar } from '../api/client';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
 import { CloudPrimitive } from './cloud';
-import type { LineSettings, LineStyleName, Point } from './common';
+import { valueAt, type LineSettings, type LineStyleName, type Point } from './common';
 import {
   createInstance,
   defOf,
@@ -169,9 +169,10 @@ export class IndicatorLayer {
     this.onChange?.();
   }
 
-  /** Values under the crosshair, or the latest values when it is off the chart. */
+  /** Values under the crosshair, or at the last bar when it is off the chart. */
   valuesAt(param?: MouseEventParams<Time>): Map<string, LegendValue[]> {
     const out = new Map<string, LegendValue[]>();
+    const last = this.bars.at(-1)?.time;
     for (const instance of this.instances) {
       const drawn = this.drawn.get(instance.id);
       if (!drawn || !instance.visible) continue;
@@ -179,10 +180,13 @@ export class IndicatorLayer {
       for (const [key, series] of drawn.lines) {
         const settings = this.resolved.get(instance.id)![key]!;
         if (!settings.visible) continue;
-        const point = param?.time
-          ? (param.seriesData.get(series) as LineData<Time> | undefined)
-          : drawn.output[key]?.at(-1);
-        values.push({ color: settings.color, value: point?.value });
+        // Off the chart: the value at the last bar, like the crosshair on it.
+        const value = param?.time
+          ? (param.seriesData.get(series) as LineData<Time> | undefined)?.value
+          : last === undefined
+            ? undefined
+            : valueAt(drawn.output[key] ?? [], last);
+        values.push({ color: settings.color, value });
       }
       out.set(instance.id, values);
     }

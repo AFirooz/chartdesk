@@ -9,10 +9,12 @@ import {
   ApiError,
   fetchVolumeProfile,
   type AssetClass,
+  type Bar,
   type VolumeProfile,
 } from '../api/client';
+import type { Step } from '../chart/step';
 import { theme } from '../theme';
-import { HIT_DISTANCE, type Tool, type View } from './geometry';
+import { HIT_DISTANCE, indexToTime, timeToIndex, type Tool, type View } from './geometry';
 import type { Drawing } from './store';
 import { dashFor } from './style';
 
@@ -23,6 +25,23 @@ const REFETCH_DELAY_MS = 300; // while an edge is being dragged
 const WIDEST_ROW = 0.3; // the longest row, as a share of the range's width
 const MIN_HISTOGRAM = 60; // px; a narrow range still gets a readable histogram
 const LABEL_HEIGHT = 14; // px, with its background
+export const MIN_BARS = 2; // the fewest bars a profile covers
+
+/** Indices of the first and last bar in the range (the end is exclusive). Outside the loaded bars they step the timeframe. */
+function barRange(drawing: Frvp, bars: Bar[], step: Step): [first: number, last: number] {
+  return [timeToIndex(bars, step, drawing.start), timeToIndex(bars, step, drawing.end - 1)];
+}
+
+/**
+ * Bars to move a whole profile by, cut short so it stays on the loaded bars. A
+ * profile that already reaches past them may stay there, but not move further out.
+ */
+export function pinShift(drawing: Frvp, bars: Bar[], step: Step, shift: number): number {
+  const [first, last] = barRange(drawing, bars, step);
+  if (shift > 0) return Math.min(shift, Math.max(0, bars.length - 1 - last));
+  if (shift < 0) return Math.max(shift, Math.min(0, -first));
+  return shift;
+}
 
 /** Width of the longest row: 30% of the range, but never under 60 px. */
 export function histogramWidth(rangeWidth: number): number {
@@ -105,7 +124,16 @@ interface Frame {
   bottom: number;
 }
 
-export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
+/** `bars`: the chart's loaded bars. Picked edges land on them, at least MIN_BARS apart. */
+export function createFrvpTool(profiles: ProfileCache, bars: () => Bar[]): Tool<Frvp> {
+  /** A picked time as a bar index, on the loaded bars. */
+  const pick = (time: number, step: Step): number => {
+    const loaded = bars();
+    return Math.min(Math.max(timeToIndex(loaded, step, time), 0), loaded.length - 1);
+  };
+  const startOf = (first: number, step: Step): number => indexToTime(bars(), step, first);
+  const endOf = (last: number, step: Step): number => step.add(indexToTime(bars(), step, last), 1);
+
   /** The box on screen: the time range across, the profile's price range (or the pane) down. */
   const frame = (drawing: Frvp, view: View, profile?: VolumeProfile): Frame | null => {
     const start = view.x(drawing.start);
@@ -125,13 +153,18 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
 
   return {
     clicks: 2,
-    create: (id, [a, b], step) => ({
-      id,
-      kind: 'frvp',
-      start: Math.min(a!.time, b!.time),
-      end: step.add(Math.max(a!.time, b!.time), 1), // exclusive: include the last clicked bar
-      ...FRVP_DEFAULTS,
-    }),
+    create: (id, [a, b], step) => {
+      const count = bars().length;
+      let first = Math.min(pick(a!.time, step), pick(b!.time, step));
+      let last = Math.max(pick(a!.time, step), pick(b!.time, step));
+      if (last - first + 1 < MIN_BARS) {
+        // Too few bars: reach to the right, or to the left from the last bar.
+        last = Math.min(first + MIN_BARS - 1, count - 1);
+        first = Math.max(last - MIN_BARS + 1, 0);
+      }
+      // The end is exclusive: just past the last bar in the range.
+      return { id, kind: 'frvp', start: startOf(first, step), end: endOf(last, step), ...FRVP_DEFAULTS };
+    },
     // Left edge, right edge.
     handles: (drawing, view) => {
       const box = placed(drawing, view);
@@ -142,10 +175,13 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
         { x: box.right, y },
       ];
     },
-    moveHandle: (drawing, handle, to, step) =>
-      handle === 0
-        ? { ...drawing, start: Math.min(to.time, step.add(drawing.end, -1)) }
-        : { ...drawing, end: Math.max(step.add(to.time, 1), step.add(drawing.start, 1)) },
+    // The edge moves to a loaded bar and keeps MIN_BARS from the other, which stays exactly as it was.
+    moveHandle: (drawing, handle, to, step) => {
+      const [first, last] = barRange(drawing, bars(), step);
+      return handle === 0
+        ? { ...drawing, start: startOf(Math.min(pick(to.time, step), last - MIN_BARS + 1), step) }
+        : { ...drawing, end: endOf(Math.max(pick(to.time, step), first + MIN_BARS - 1), step) };
+    },
     // The two edges and the histogram, not the whole box, so the chart can
     // still be panned by dragging inside a wide profile.
     hit: (drawing, view, at) => {

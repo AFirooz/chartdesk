@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Bar } from '../api/client';
 import { MONTH_STEP, fixedStep } from '../chart/step';
 import { boxTool } from './box';
-import { ProfileCache, createFrvpTool, histogramWidth } from './frvp';
+import { ProfileCache, createFrvpTool, histogramWidth, pinShift } from './frvp';
 import { distanceToSegment, indexToTime, timeToIndex, type View } from './geometry';
 import { hlineTool } from './hline';
 import { lineTool } from './line';
@@ -168,9 +168,11 @@ describe('tools', () => {
 
 describe('volume profile tool', () => {
   // No symbol, so nothing is fetched: the tool falls back to the full pane height.
-  const tool = createFrvpTool(new ProfileCache(() => undefined, () => {}));
+  const tool = createFrvpTool(new ProfileCache(() => undefined, () => {}), () => hourly);
+  const hourly = Array.from({ length: 10 }, (_, h) => bar(h * HOUR)); // 0h..9h, no gaps
   const a = { time: 6 * HOUR, price: 50 };
   const b = { time: 2 * HOUR, price: 10 };
+  const at = (hours: number) => ({ time: hours * HOUR, price: 0 });
 
   it('stores the range in time order, with an exclusive end that includes the last bar', () => {
     expect(tool.create('1', [a, b], STEP)).toEqual({
@@ -203,12 +205,39 @@ describe('volume profile tool', () => {
     expect(tool.hit({ ...frvp, clear: ['valueArea' as const] }, view, { x: 25, y: 50 })).toBe(true);
   });
 
-  it('dragging an edge keeps at least one bar in the range', () => {
-    const frvp = tool.create('1', [a, b], STEP);
-    expect(tool.moveHandle(frvp, 0, { time: 4 * HOUR, price: 0 }, STEP).start).toBe(4 * HOUR);
-    expect(tool.moveHandle(frvp, 0, { time: 9 * HOUR, price: 0 }, STEP).start).toBe(6 * HOUR);
-    expect(tool.moveHandle(frvp, 1, { time: 8 * HOUR, price: 0 }, STEP).end).toBe(9 * HOUR);
-    expect(tool.moveHandle(frvp, 1, { time: 0, price: 0 }, STEP).end).toBe(3 * HOUR);
+  it('puts both edges on loaded bars', () => {
+    expect(tool.create('1', [at(-3), at(14)], STEP)).toMatchObject({ start: 0, end: 10 * HOUR });
+    expect(tool.create('1', [at(4.5), at(2.2)], STEP)).toMatchObject({ start: 2 * HOUR, end: 5 * HOUR });
+  });
+
+  it('covers at least two bars', () => {
+    expect(tool.create('1', [at(3), at(3)], STEP)).toMatchObject({ start: 3 * HOUR, end: 5 * HOUR });
+    // On the last bar, or past it: the bar before is added.
+    expect(tool.create('1', [at(9), at(12)], STEP)).toMatchObject({ start: 8 * HOUR, end: 10 * HOUR });
+  });
+
+  it('dragging an edge keeps it on the loaded bars, two bars from the other edge', () => {
+    const frvp = tool.create('1', [a, b], STEP); // 2h..6h
+    expect(tool.moveHandle(frvp, 0, at(4), STEP).start).toBe(4 * HOUR);
+    expect(tool.moveHandle(frvp, 0, at(9), STEP).start).toBe(5 * HOUR);
+    expect(tool.moveHandle(frvp, 0, at(-5), STEP).start).toBe(0);
+    expect(tool.moveHandle(frvp, 1, at(8), STEP).end).toBe(9 * HOUR);
+    expect(tool.moveHandle(frvp, 1, at(0), STEP).end).toBe(4 * HOUR);
+    expect(tool.moveHandle(frvp, 1, at(20), STEP).end).toBe(10 * HOUR);
+    // The other edge stays exactly as it was, even off the loaded bars.
+    const old = { ...frvp, start: -5 * HOUR };
+    expect(tool.moveHandle(old, 1, at(3), STEP)).toMatchObject({ start: -5 * HOUR, end: 4 * HOUR });
+  });
+
+  it('moving a whole profile stops at the loaded bars', () => {
+    const frvp = tool.create('1', [a, b], STEP); // bars 2..6 of 0..9
+    expect(pinShift(frvp, hourly, STEP, 2)).toBe(2);
+    expect(pinShift(frvp, hourly, STEP, 7)).toBe(3);
+    expect(pinShift(frvp, hourly, STEP, -7)).toBe(-2);
+    // Already past the last bar: it may come back, not go further.
+    const ahead = { ...frvp, end: 12 * HOUR };
+    expect(pinShift(ahead, hourly, STEP, 1)).toBe(0);
+    expect(pinShift(ahead, hourly, STEP, -1)).toBe(-1);
   });
 
   it('makes the histogram 30% of the range, but at least 60 px', () => {

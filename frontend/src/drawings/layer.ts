@@ -25,7 +25,7 @@ import { fixedStep, type Step } from '../chart/step';
 import { crosshairKind, formatCrosshair } from '../chart/time';
 import { textOn, theme } from '../theme';
 import { boxTool } from './box';
-import { ProfileCache, createFrvpTool } from './frvp';
+import { ProfileCache, createFrvpTool, pinShift } from './frvp';
 import { indexToTime, timeToIndex, type Pixel, type Tool, type View } from './geometry';
 import { hlineTool } from './hline';
 import { lineTool } from './line';
@@ -90,7 +90,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     line: lineTool,
     hline: hlineTool,
     box: boxTool,
-    frvp: createFrvpTool(this.profiles),
+    frvp: createFrvpTool(this.profiles, () => this.context?.bars ?? []),
   };
 
   constructor(
@@ -455,7 +455,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       const point = this.logicalAt(at);
       if (point && this.context) {
         const { bars, step } = this.context;
-        const shift = Math.round(point.logical - drag.logical);
+        const moved = Math.round(point.logical - drag.logical);
+        // A volume profile stays on the loaded bars.
+        const shift =
+          drag.original.kind === 'frvp' ? pinShift(drag.original, bars, step, moved) : moved;
         const shiftTime =
           shift === 0
             ? null

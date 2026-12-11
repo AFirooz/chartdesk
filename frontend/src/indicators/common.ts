@@ -12,6 +12,16 @@ export interface Point {
   value: number; // NaN: a gap in the line (never first or last)
 }
 
+/** A line's value at `time`; undefined when the line has none there (before it starts, a gap, past its end). */
+export function valueAt(points: readonly Point[], time: number): number | undefined {
+  for (let i = points.length - 1; i >= 0; i--) {
+    const point = points[i]!;
+    if (point.time === time) return Number.isNaN(point.value) ? undefined : point.value;
+    if (point.time < time) return undefined;
+  }
+  return undefined;
+}
+
 export function sourceValue(bar: Bar, source: Source): number {
   switch (source) {
     case 'open':
