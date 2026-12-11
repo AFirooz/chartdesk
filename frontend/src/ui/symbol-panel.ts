@@ -1,10 +1,13 @@
 // The right panel: the owner's symbol list. Add the current symbol with "+",
-// remove, drag to reorder, click to load. Below it, the current symbol's notes,
+// remove, flag, drag to reorder, click to load. Each row shows the last price and
+// the change since the previous daily close, refreshed every QUOTE_MS while the
+// panel is open and the page is visible. Below it, the current symbol's notes,
 // saved as you type, written in Markdown with a preview, which expand to fill the
 // page. Collapses to the handle on its
 // left edge; open or closed is remembered.
 
-import { ASSET_CLASS_LABELS, type AssetClass, type AssetClassInfo } from '../api/client';
+import { fetchQuotes, type AssetClass, type AssetClassInfo, type Quote } from '../api/client';
+import { formatPrice } from '../chart/price';
 import {
   editedLabel,
   loadNotes,
@@ -24,10 +27,29 @@ import {
   sameSymbol,
   saveList,
   savePanelOpen,
+  toggleFlag,
   type ListedSymbol,
 } from '../watchlist';
 import { iconButton, setIcon } from './icons';
 import { renderMarkdown } from './markdown';
+
+const QUOTE_MS = 15_000;
+
+const quoteKey = (item: ListedSymbol): string => `${item.assetClass}:${item.symbol}`;
+
+interface QuoteCells {
+  last: HTMLElement;
+  change: HTMLElement;
+  percent: HTMLElement;
+}
+
+/** "+1,234.50", "-0.00012"; "" when there is no previous close. */
+function signed(value: number | null, precision: number, suffix = ''): string {
+  if (value === null) return '';
+  const text = formatPrice(Math.abs(value), precision);
+  if (Number(text.replace(/,/g, '')) === 0) return `${formatPrice(0, precision)}${suffix}`;
+  return `${value > 0 ? '+' : '-'}${text}${suffix}`;
+}
 
 export class SymbolPanel {
   private list = loadList();
@@ -37,6 +59,9 @@ export class SymbolPanel {
   private readonly addButton: HTMLButtonElement;
   private readonly rows = document.createElement('ul');
   private dragFrom = -1;
+  private readonly quotes = new Map<string, Quote>();
+  private readonly cells = new Map<string, QuoteCells>();
+  private quoteRequest?: AbortController;
   private notes = loadNotes();
   private readonly notesTitle = document.createElement('span');
   private readonly notesText = document.createElement('textarea');
@@ -62,6 +87,13 @@ export class SymbolPanel {
     });
     const header = document.createElement('header');
     header.append(heading, this.addButton);
+    const columns = document.createElement('div');
+    columns.className = 'symbol-columns';
+    for (const label of ['', 'Symbol', 'Last', 'Chg', 'Chg%']) {
+      const cell = document.createElement('span');
+      cell.textContent = label;
+      columns.append(cell);
+    }
 
     this.rows.className = 'symbol-list';
     const body = document.createElement('div');
@@ -71,9 +103,11 @@ export class SymbolPanel {
       this.setNotesMode(this.notesMode === 'edit' ? 'preview' : 'edit'),
     );
     this.buildNotes();
-    body.append(header, this.rows, this.notesSection);
+    body.append(header, columns, this.rows, this.notesSection);
     root.append(this.handle, body);
     this.setOpen(loadPanelOpen());
+    window.setInterval(() => this.refreshQuotes(), QUOTE_MS);
+    document.addEventListener('visibilitychange', () => this.refreshQuotes());
   }
 
   get isOpen(): boolean {
@@ -83,6 +117,7 @@ export class SymbolPanel {
   setAssetClasses(classes: AssetClassInfo[]): void {
     this.classes = classes;
     this.render();
+    this.refreshQuotes();
   }
 
   /** The symbol on the chart: outlined in the list, and what "+" adds. */
@@ -98,6 +133,47 @@ export class SymbolPanel {
     setIcon(this.handle, open ? 'chevronRight' : 'chevronLeft');
     this.handle.title = open ? 'Hide the symbol list' : 'Show the symbol list';
     savePanelOpen(open);
+    this.refreshQuotes();
+  }
+
+  /** Fetch every enabled entry's quote, unless the panel or the page is hidden. */
+  private refreshQuotes(): void {
+    if (!this.isOpen || document.hidden || this.classes.length === 0) return;
+    const items = this.list.filter((item) => this.enabled(item.assetClass));
+    if (items.length === 0) return;
+    this.quoteRequest?.abort();
+    const request = new AbortController();
+    this.quoteRequest = request;
+    fetchQuotes(items, request.signal)
+      .then((quotes) => {
+        items.forEach((item, i) => {
+          const quote = quotes[i];
+          if (quote) this.quotes.set(quoteKey(item), quote);
+        });
+        for (const item of items) this.paintQuote(item);
+      })
+      .catch(() => {
+        // offline or aborted: keep the last numbers; the next round tries again
+      })
+      .finally(() => {
+        if (this.quoteRequest === request) this.quoteRequest = undefined;
+      });
+  }
+
+  private paintQuote(item: ListedSymbol): void {
+    const cells = this.cells.get(quoteKey(item));
+    if (!cells) return;
+    const quote = this.quotes.get(quoteKey(item));
+    const ok = quote && !quote.error ? quote : undefined;
+    cells.last.textContent = ok ? formatPrice(ok.last, ok.price_precision) : '—';
+    cells.last.title = quote?.error ? quote.error.message : '';
+    cells.change.textContent = ok ? signed(ok.change, ok.price_precision) : '';
+    cells.percent.textContent = ok ? signed(ok.change_pct, 2, '%') : '';
+    const direction = !ok || !ok.change ? '' : ok.change > 0 ? 'up' : 'down';
+    for (const cell of [cells.change, cells.percent]) {
+      cell.classList.toggle('up', direction === 'up');
+      cell.classList.toggle('down', direction === 'down');
+    }
   }
 
   private buildNotes(): void {
@@ -200,6 +276,7 @@ export class SymbolPanel {
 
   private add(item: ListedSymbol): void {
     this.setList(addSymbol(this.list, item));
+    this.refreshQuotes();
   }
 
   private setList(list: ListedSymbol[]): void {
@@ -218,6 +295,7 @@ export class SymbolPanel {
         ? `${current.symbol} is in the list`
         : `Add ${current.symbol}`;
 
+    this.cells.clear();
     if (this.list.length === 0) {
       const empty = document.createElement('p');
       empty.textContent = 'No symbols yet. Add this one with +.';
@@ -238,24 +316,39 @@ export class SymbolPanel {
       ? `Show ${item.symbol}. Drag to reorder.`
       : 'No data provider is set up for this asset class.';
 
-    const symbol = document.createElement('span');
-    symbol.className = 'symbol';
-    symbol.textContent = item.symbol;
-    const kind = document.createElement('span');
-    kind.className = 'kind';
-    kind.textContent = ASSET_CLASS_LABELS[item.assetClass];
-    const remove = iconButton('close', 'Remove from the list', () =>
-      this.setList(removeSymbol(this.list, item)),
+    const flag = iconButton('flag', item.flagged ? 'Remove the flag' : 'Flag', () =>
+      this.setList(toggleFlag(this.list, item)),
     );
-    remove.addEventListener('click', (event) => event.stopPropagation());
-    row.append(symbol);
+    flag.classList.add('flag');
+    flag.classList.toggle('on', !!item.flagged);
+    const name = document.createElement('span');
+    name.className = 'symbol';
+    const symbol = document.createElement('span');
+    symbol.textContent = item.symbol;
+    name.append(symbol);
     if (noteFor(this.notes, item)) {
       const mark = document.createElement('span');
       mark.className = 'note-mark';
       mark.title = 'Has notes';
-      row.append(mark);
+      name.append(mark);
     }
-    row.append(kind, remove);
+    const cells: QuoteCells = {
+      last: document.createElement('span'),
+      change: document.createElement('span'),
+      percent: document.createElement('span'),
+    };
+    for (const cell of Object.values(cells)) cell.className = 'quote';
+    const remove = iconButton('close', 'Remove from the list', () =>
+      this.setList(removeSymbol(this.list, item)),
+    );
+    remove.classList.add('remove');
+    for (const button of [flag, remove]) {
+      button.addEventListener('click', (event) => event.stopPropagation());
+      button.draggable = false;
+    }
+    row.append(flag, name, cells.last, cells.change, cells.percent, remove);
+    this.cells.set(quoteKey(item), cells);
+    this.paintQuote(item);
 
     row.addEventListener('click', () => {
       if (enabled) this.onPick(item);

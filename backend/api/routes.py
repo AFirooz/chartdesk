@@ -1,5 +1,6 @@
 """REST endpoints and the live stream. Providers appear here only as a display label."""
 
+import asyncio
 import contextlib
 import time
 from typing import Annotated, Any
@@ -27,6 +28,7 @@ from backend.core.provider import (
     UnknownSymbol,
 )
 from backend.services.bars import BarsService
+from backend.services.quotes import MAX_QUOTES, quote
 from backend.services.streams import StreamHub
 from backend.services.volume_profile import profile_for_range
 from backend.services.workspace import WorkspaceError, WorkspaceStore, parse_entries
@@ -104,6 +106,33 @@ async def bars(
         "bars": found,
         "has_more": has_more,
     }
+
+
+@router.get("/quotes")
+async def quotes(
+    request: Request,
+    items: Annotated[list[str], Query(max_length=MAX_QUOTES)],
+) -> Any:
+    """Last price and change since the previous daily close, one per "asset_class:symbol"
+    item, in order. A symbol that fails gets {asset_class, symbol, error} instead."""
+    parsed: list[tuple[AssetClass, str]] = []
+    for item in items:
+        asset_class, _, symbol = item.partition(":")
+        try:
+            parsed.append((AssetClass(asset_class), symbol))
+        except ValueError:
+            return _error("bad_request", f"items: not asset_class:symbol: {item}", 400)
+        if not symbol:
+            return _error("bad_request", f"items: not asset_class:symbol: {item}", 400)
+
+    async def one(asset_class: AssetClass, symbol: str) -> dict:
+        try:
+            return await quote(_bars(request), asset_class, symbol)
+        except ProviderError as exc:
+            error = {"code": error_code(exc)[0], "message": str(exc)}
+            return {"asset_class": asset_class, "symbol": symbol, "error": error}
+
+    return await asyncio.gather(*(one(a, s) for a, s in parsed))
 
 
 @router.get("/volume-profile")

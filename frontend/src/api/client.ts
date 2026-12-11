@@ -68,6 +68,19 @@ export interface VolumeProfile {
   total_volume: number;
 }
 
+/** Last price and change since the previous daily close; `error` instead when it failed. */
+export type Quote = { asset_class: AssetClass; symbol: string } & (
+  | {
+      last: number;
+      change: number | null;
+      change_pct: number | null;
+      time: number;
+      price_precision: number;
+      error?: undefined;
+    }
+  | { error: { code: string; message: string } }
+);
+
 export class ApiError extends Error {
   constructor(
     readonly code: string,
@@ -77,7 +90,7 @@ export class ApiError extends Error {
   }
 }
 
-async function get<T>(
+function get<T>(
   path: string,
   params: Record<string, string | number | undefined>,
   signal?: AbortSignal,
@@ -86,6 +99,10 @@ async function get<T>(
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) query.set(key, String(value));
   }
+  return getQuery(path, query, signal);
+}
+
+async function getQuery<T>(path: string, query: URLSearchParams, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api/${path}?${query}`, { signal });
@@ -123,6 +140,16 @@ export function fetchBars(
   limit?: number,
 ): Promise<BarsResponse> {
   return get('bars', { asset_class: assetClass, symbol, timeframe, end, limit });
+}
+
+/** One quote per item, in the same order. */
+export function fetchQuotes(
+  items: readonly { assetClass: AssetClass; symbol: string }[],
+  signal?: AbortSignal,
+): Promise<Quote[]> {
+  const query = new URLSearchParams();
+  for (const item of items) query.append('items', `${item.assetClass}:${item.symbol}`);
+  return getQuery('quotes', query, signal);
 }
 
 /** Volume by price for start <= time < end. `valueArea` is a share: 0.7 for 70%. */

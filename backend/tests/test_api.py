@@ -112,6 +112,29 @@ def test_provider_errors_map_to_codes(error, code, status):
     assert r.json() == {"error": {"code": code, "message": str(error)}}
 
 
+def test_quotes_give_last_and_change_since_the_previous_daily_close():
+    c = client(classes=(AssetClass.CRYPTO, AssetClass.FX))
+    items = ["crypto:BTC/USD", "fx:eur/usd", "equity:AAPL", "crypto:NOPE/USD"]
+    btc, eur, aapl, nope = c.get("/api/quotes", params={"items": items}).json()
+    daily = c.get(
+        "/api/bars",
+        params={"asset_class": "crypto", "symbol": "BTC/USD", "timeframe": "1d", "limit": 2},
+    ).json()["bars"]
+    previous, last = daily[0]["close"], daily[1]["close"]
+    assert btc["last"] == last and btc["time"] == daily[1]["time"]
+    assert btc["change"] == pytest.approx(last - previous)
+    assert btc["change_pct"] == pytest.approx((last - previous) / previous * 100)
+    assert (eur["symbol"], eur["price_precision"]) == ("EUR/USD", 5)
+    assert aapl["error"]["code"] == "not_configured"
+    assert nope["error"]["code"] == "unknown_symbol" and "last" not in nope
+
+
+@pytest.mark.parametrize("item", ["crypto", "bonds:X", "crypto:"])
+def test_quotes_reject_a_malformed_item(item):
+    r = client().get("/api/quotes", params={"items": [item]})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "bad_request"
+
+
 def test_volume_profile_shape():
     c = client()
     bars = c.get(

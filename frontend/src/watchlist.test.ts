@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { addSymbol, moveSymbol, parseList, removeSymbol, type ListedSymbol } from './watchlist';
+import {
+  addSymbol,
+  moveSymbol,
+  parseList,
+  removeSymbol,
+  toggleFlag,
+  type ListedSymbol,
+} from './watchlist';
 
 const btc: ListedSymbol = { assetClass: 'crypto', symbol: 'BTC/USD' };
 const aapl: ListedSymbol = { assetClass: 'equity', symbol: 'AAPL' };
@@ -34,4 +41,13 @@ describe('symbol list', () => {
     expect(parseList(saved)).toEqual([btc, eur]);
     expect(parseList({})).toEqual([]);
   });
+
+  it('flags and unflags one entry, and keeps the flag when saved', () => {
+    const flagged = toggleFlag([btc, aapl], { ...aapl });
+    expect(flagged).toEqual([btc, { ...aapl, flagged: true }]);
+    expect(parseList(JSON.parse(JSON.stringify(flagged)))).toEqual(flagged);
+    expect(toggleFlag(flagged, aapl)).toEqual([btc, aapl]);
+    expect(parseList([{ ...btc, flagged: 'yes' }])).toEqual([btc]);
+  });
+
 });

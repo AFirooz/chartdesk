@@ -507,6 +507,8 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 **Paused after milestone 6 (owner, 2026-12-08).** Build F1 to F5 under "Owner's additions" first, in that order, with a pause for the owner's review after each one. Milestones 7 to 10 resume after F5 or when the owner says so.
 
+**Milestones 8 (Schwab) and 9 (FOREX.com) skipped (owner, 2026-12-10):** Alpaca and OANDA cover what the owner needs. Their sections stay as notes in case that changes.
+
 **When credentials are missing,** build the provider against made-up fixtures, mark it "untested against the live API" in the README, and move on.
 
 ## Owner's additions (2026-12-08)
@@ -584,6 +586,7 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
 - **As built (2026-12-10):**
   - All saved state now goes through `frontend/src/storage.ts` (`load`, `save`, `forget`, and `loadText`/`saveText` for the theme, which `index.html` reads before the scripts). F5 changes only that module. Reads never throw.
   - List: `chartdesk.symbols`, `[{assetClass, symbol}]`, no duplicates (`frontend/src/watchlist.ts`); panel state `chartdesk.panelOpen`, open by default. UI in `frontend/src/ui/symbol-panel.ts`: header with "+" (disabled when the current symbol is listed), an asset-class select and search box that add without opening, rows with the asset class, × on hover, HTML drag and drop, the current symbol outlined. An empty list shows a hint.
+  - **Quotes and flags (owner, 2026-12-11):** columns Symbol, Last, Chg, Chg% replace the asset-class label. `GET /api/quotes?items=asset_class:symbol&...` (at most 50) answers from the two newest daily bars through the bars service, so the change is since the previous daily close as the chart's daily bars define it; a failing symbol gets its own `error`. The panel polls every 15 s while it is open and the page is visible. A flag per row (`flagged: true` on the entry), a dim outline when off and filled red when on. The panel is 340 px wide.
   - Indicators: `chartdesk.indicators.{assetClass}.{symbol}`; the default set `chartdesk.indicators.default`. A symbol without its own key shows the default, so a later "Save as default" also changes it; any change saves the symbol's own set, an empty one too. The single set from before F3 (`chartdesk.indicators`) is moved to the default once, so every symbol looks as before until changed. "Save as default" is the last entry of the Indicators menu and asks first.
   - Timeframe per symbol: `timeframes` in `chartdesk.view`, keyed `assetClass:symbol`. Opening a symbol with none keeps the current timeframe.
   - The indicator set switches before the bars are fetched, because it decides how much history to load.
@@ -772,7 +775,7 @@ The owner's screenshots (2026-12-09) show the interface this app should grow tow
 
 **Left drawing toolbar** (icons only, top to bottom): cursor, trend-line group, horizontal-line group, patterns, measure and prediction tools, brush, text, then ruler and zoom, then magnet (snap to candle prices), keep-drawing mode, lock all drawings, hide all drawings, delete all. F2 covers lock and hide per drawing; "lock all", "hide all" and the magnet are the natural additions.
 
-**Right panel** (F3): a named symbol list with a menu to switch lists and an add button; columns Symbol, Last, Chg, Chg%; an icon and a coloured flag per row; the current symbol outlined; changes coloured green or red. Below the list, a detail area for the selected symbol. The panel collapses with a small handle on its left edge. (Last and Chg need quotes for every row; F3 leaves them out until the owner asks.)
+**Right panel** (F3): a named symbol list with a menu to switch lists and an add button; columns Symbol, Last, Chg, Chg%; an icon and a coloured flag per row; the current symbol outlined; changes coloured green or red. Below the list, a detail area for the selected symbol. The panel collapses with a small handle on its left edge. (Last, Chg, Chg% and the flag were added on 2026-12-11; see F3.)
 
 **Volume profile, the owner's settings** (the FRVP dialog has tabs Inputs, Style, Coordinates, Visibility):
 

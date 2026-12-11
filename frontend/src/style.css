@@ -11,6 +11,7 @@
   --active: #6b97ff;
   --active-bg: rgba(41, 98, 255, 0.18);
   --up: #26a69a;
+  --down: #ef5350;
   --warn: #f5a623;
   --error: #f23645;
   /* The pointer over the plot (PLAN.md F9): a small 2 px cross in the text colour,
@@ -282,7 +283,7 @@ button.danger:disabled {
 .panel-body {
   display: flex;
   flex-direction: column;
-  width: 230px;
+  width: 340px;
   min-height: 0;
   padding: 6px 8px 6px 2px;
 }
@@ -322,12 +323,31 @@ button.danger:disabled {
   color: var(--muted);
 }
 
+/* Flag, symbol, last, change, change % */
+.symbol-columns,
 .symbol-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 72px 62px 56px;
   align-items: center;
-  gap: 6px;
+  column-gap: 10px;
+  padding: 0 4px 0 2px;
+}
+
+.symbol-columns {
+  margin-bottom: 2px;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.symbol-columns span:nth-child(n + 3),
+.symbol-row .quote {
+  text-align: right;
+}
+
+.symbol-row {
+  position: relative;
   height: 28px;
-  padding: 0 2px 0 6px;
   border: 1px solid transparent;
   border-radius: 3px;
   cursor: pointer;
@@ -361,31 +381,79 @@ button.danger:disabled {
 }
 
 .symbol-row .symbol {
-  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.symbol-row .symbol > span:first-child {
   min-width: 0;
   overflow: hidden;
-  font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.symbol-row .kind {
-  color: var(--muted);
-  font-size: 11px;
+.symbol-row .quote {
+  overflow: hidden;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.symbol-row .quote.up {
+  color: var(--up);
+}
+
+.symbol-row .quote.down {
+  color: var(--down);
 }
 
 .symbol-row .icon-button {
-  width: 22px;
+  width: 18px;
   height: 22px;
-  visibility: hidden;
 }
 
-.symbol-row:hover .icon-button {
-  visibility: visible;
+.symbol-row .icon-button .icon {
+  width: 14px;
+  height: 14px;
 }
 
 .symbol-row .icon-button:hover:not(:disabled) {
   background: var(--panel);
+}
+
+/* Off: a faint outline. On: filled red. */
+.symbol-row .flag {
+  color: var(--muted);
+  opacity: 0.45;
+}
+
+.symbol-row .flag:hover,
+.symbol-row .flag.on {
+  opacity: 1;
+}
+
+.symbol-row .flag.on {
+  color: var(--down);
+}
+
+.symbol-row .flag.on .icon {
+  fill: currentColor;
+}
+
+/* Remove: over the change % column, on hover */
+.symbol-row .remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 22px;
+  background: var(--border);
+  visibility: hidden;
+}
+
+.symbol-row:hover .remove {
+  visibility: visible;
 }
 
 .symbol-row .note-mark {

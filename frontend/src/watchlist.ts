@@ -1,5 +1,5 @@
 // The owner's symbol list for the right panel: asset class and symbol, in the
-// owner's order, no duplicates.
+// owner's order, no duplicates, each one flagged or not.
 
 import type { AssetClass } from './api/client';
 import { load, save } from './storage';
@@ -11,6 +11,7 @@ const ASSET_CLASSES: readonly AssetClass[] = ['crypto', 'equity', 'fx'];
 export interface ListedSymbol {
   assetClass: AssetClass;
   symbol: string;
+  flagged?: true; // the owner's mark, toggled from the list
 }
 
 export const sameSymbol = (a: ListedSymbol, b: ListedSymbol): boolean =>
@@ -19,7 +20,18 @@ export const sameSymbol = (a: ListedSymbol, b: ListedSymbol): boolean =>
 /** Appended at the end; a symbol already listed stays where it is. */
 export function addSymbol(list: readonly ListedSymbol[], item: ListedSymbol): ListedSymbol[] {
   if (list.some((entry) => sameSymbol(entry, item))) return [...list];
-  return [...list, { assetClass: item.assetClass, symbol: item.symbol }];
+  const entry: ListedSymbol = { assetClass: item.assetClass, symbol: item.symbol };
+  if (item.flagged === true) entry.flagged = true;
+  return [...list, entry];
+}
+
+/** Flag the entry, or unflag it if flagged. */
+export function toggleFlag(list: readonly ListedSymbol[], item: ListedSymbol): ListedSymbol[] {
+  return list.map((entry) => {
+    if (!sameSymbol(entry, item)) return entry;
+    const { flagged, ...rest } = entry;
+    return flagged ? rest : { ...rest, flagged: true };
+  });
 }
 
 export function removeSymbol(list: readonly ListedSymbol[], item: ListedSymbol): ListedSymbol[] {
