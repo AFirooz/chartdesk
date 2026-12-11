@@ -24,10 +24,15 @@ describe('restore', () => {
       id: 'abc',
       type: 'smma',
       inputs: { length: 200, source: 'low' },
-      lines: { smma: { color: '#00ff00', width: 3, style: 'dashed', visible: false } },
+      lines: { smma: { color: '#00ff00', width: 3, style: 'dashed', visible: true } },
       visible: false,
     };
     expect(restore(saved)).toEqual(saved);
+  });
+
+  it('shows a line hidden before lines lost their own switch', () => {
+    const instance = restore({ type: 'smma', lines: { smma: { visible: false } } })!;
+    expect(instance.lines.smma).toEqual({ visible: true });
   });
 
   it('replaces invalid inputs with defaults and drops invalid line settings', () => {
@@ -73,7 +78,7 @@ describe('line looks', () => {
       type: 'smma',
       lines: { smma: { color: '#4CAF50', width: 3, style: 'solid', visible: false } },
     })!;
-    expect(instance.lines.smma).toEqual({ width: 3, visible: false });
+    expect(instance.lines.smma).toEqual({ width: 3, visible: true });
   });
 
   it('uses each indicator\'s own colours, with the owner\'s choices over them', () => {

@@ -11,7 +11,7 @@ from backend.core.registry import Registry
 from backend.core.settings import load_env
 from backend.services.bars import BarsService
 from backend.services.streams import StreamHub
-from backend.services.workspace import WorkspaceStore
+from backend.services.workspace import WorkspaceStore, valid_user_key
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT / "config.toml"
@@ -27,11 +27,15 @@ def workspace_path(config: Path) -> Path:
 
 
 def create_app(registry: Registry, workspace: Path | None = None) -> FastAPI:
-    """Without a workspace path the workspace endpoints answer 503 and the frontend
-    keeps its state in the browser (tests, demos)."""
+    """Without a workspace path the workspace and user endpoints answer 503 and the
+    frontend keeps its state in the browser (tests, demos). The user file is
+    `user.json` next to the workspace file."""
     app = FastAPI(title="chartdesk", docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.state.registry = registry
     app.state.workspace = WorkspaceStore(workspace) if workspace else None
+    app.state.user = (
+        WorkspaceStore(workspace.with_name("user.json"), valid_user_key) if workspace else None
+    )
     app.state.bars = BarsService(registry)
     app.state.streams = StreamHub(app.state.bars)
     app.include_router(router)

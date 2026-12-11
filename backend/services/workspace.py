@@ -2,6 +2,10 @@
 notes, the view and the theme, as key -> value pairs written by the frontend's
 `storage.ts`. Never market data or secrets.
 
+The owner's own settings, which apply to every symbol (an indicator's or drawing's
+defaults, later saved layouts), go in a second file of the same shape, `user.json`
+next to the workspace file, with keys under `chartdesk.user.`.
+
 File shape: {"version": 1, "entries": {key: value}}. Every write goes to a temporary
 file that replaces the real one, and the previous file is kept as `<name>.bak`. A file
 that cannot be read is never written over: every call fails until it is fixed or
@@ -13,11 +17,13 @@ import os
 import shutil
 import tempfile
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 VERSION = 1
 KEY_PREFIX = "chartdesk."
+USER_PREFIX = "chartdesk.user."
 MAX_KEY_LENGTH = 200
 
 
@@ -26,10 +32,20 @@ class WorkspaceError(Exception):
 
 
 def valid_key(key: object) -> bool:
-    return isinstance(key, str) and key.startswith(KEY_PREFIX) and len(key) <= MAX_KEY_LENGTH
+    """A workspace key: the app's, and not one of the user file's."""
+    return (
+        isinstance(key, str)
+        and key.startswith(KEY_PREFIX)
+        and not key.startswith(USER_PREFIX)
+        and len(key) <= MAX_KEY_LENGTH
+    )
 
 
-def parse_entries(raw: Any) -> dict[str, Any]:
+def valid_user_key(key: object) -> bool:
+    return isinstance(key, str) and key.startswith(USER_PREFIX) and len(key) <= MAX_KEY_LENGTH
+
+
+def parse_entries(raw: Any, valid: Callable[[object], bool] = valid_key) -> dict[str, Any]:
     """The entries of a whole workspace file (for import), checked."""
     if not isinstance(raw, dict) or not isinstance(raw.get("entries"), dict):
         raise WorkspaceError('not a workspace file: expected {"version": 1, "entries": {...}}')
@@ -39,15 +55,16 @@ def parse_entries(raw: Any) -> dict[str, Any]:
     if version > VERSION:
         raise WorkspaceError(f"workspace version {version} is newer than this app ({VERSION})")
     entries = raw["entries"]
-    bad = [key for key in entries if not valid_key(key)]
+    bad = [key for key in entries if not valid(key)]
     if bad:
         raise WorkspaceError(f"bad key: {bad[0][:60]!r}")
     return dict(entries)
 
 
 class WorkspaceStore:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, valid: Callable[[object], bool] = valid_key) -> None:
         self.path = path
+        self.valid = valid
         self.backup = path.with_name(path.name + ".bak")
         self._lock = threading.Lock()
 
@@ -57,7 +74,7 @@ class WorkspaceStore:
 
     def update(self, changes: dict[str, Any]) -> None:
         """Set each key to its value; a value of None removes the key."""
-        bad = [key for key in changes if not valid_key(key)]
+        bad = [key for key in changes if not self.valid(key)]
         if bad:
             raise WorkspaceError(f"bad key: {bad[0][:60]!r}")
         with self._lock:
@@ -82,7 +99,7 @@ class WorkspaceStore:
         if not self.path.exists():
             return {}
         try:
-            return parse_entries(json.loads(self.path.read_text(encoding="utf-8")))
+            return parse_entries(json.loads(self.path.read_text(encoding="utf-8")), self.valid)
         except (OSError, ValueError, WorkspaceError) as exc:
             raise WorkspaceError(
                 f"cannot read {self.path.name} ({exc}); fix it or restore {self.backup.name}"

@@ -3,6 +3,8 @@
 //
 // A line saves only the colour, width and style the owner chose (`LineChoice`);
 // the rest are the indicator's defaults (`resolveLines`). Themes do not change them.
+// Lines cannot be hidden one by one (owner, 2026-12-11): every line shows, and a
+// line hidden before then shows again; the legend hides the whole indicator.
 
 import {
   LINE_STYLES,
@@ -15,6 +17,7 @@ import {
   type Source,
 } from './common';
 import type { AssetClass } from '../api/client';
+import { indicatorDefault } from '../defaults';
 import { load, save } from '../storage';
 import { SCRIPTS } from './scripts';
 
@@ -39,8 +42,10 @@ export function defOf(type: string): IndicatorDef | undefined {
   return DEFS.find((def) => def.type === type);
 }
 
+/** A new instance: the owner's saved default for the type (defaults.ts), else the built-in settings. */
 export function createInstance(def: IndicatorDef): Instance {
-  return restore({ type: def.type })!;
+  const saved = indicatorDefault(def.type);
+  return restore({ type: def.type, inputs: saved?.inputs, lines: saved?.lines })!;
 }
 
 /** Build a valid instance from saved data; anything missing or invalid is dropped or defaulted. */
@@ -66,10 +71,7 @@ export function restore(raw: unknown): Instance | null {
   const lines: Record<string, LineChoice> = {};
   for (const line of def.lines) {
     const value: Partial<LineChoice> = saved.lines?.[line.key] ?? {};
-    const choice: LineChoice = {
-      visible: typeof value.visible === 'boolean' ? value.visible : line.default.visible,
-      ...parseFormat(value),
-    };
+    const choice: LineChoice = { visible: true, ...parseFormat(value) };
     lines[line.key] = choice;
   }
 

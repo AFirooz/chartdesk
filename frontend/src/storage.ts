@@ -11,11 +11,18 @@
 // moved in: every key the file does not have yet (the file wins on the rest). Two
 // tabs: the last save of a key wins.
 //
+// The owner's own settings, which apply to every symbol (an indicator's or drawing's
+// defaults, later saved layouts), have keys under `chartdesk.user.` and go to a
+// second file, data/user.json (`/api/user`), the same way. They are not part of a
+// workspace export or import.
+//
 // Reads never throw: missing or unreadable values read as `undefined`. Writes that
 // fail are retried; the browser copy is kept either way.
 
 const PREFIX = 'chartdesk.';
+export const USER_PREFIX = 'chartdesk.user.';
 const ENDPOINT = '/api/workspace';
+const USER_ENDPOINT = '/api/user';
 const SAVE_DELAY_MS = 400;
 const RETRY_MS = 5000;
 const START_TIMEOUT_MS = 4000;
@@ -32,12 +39,28 @@ interface WorkspaceFile {
   entries: Record<string, unknown>;
 }
 
-let mode: StorageMode = 'browser';
+/** One backend file and the changes not yet sent to it. */
+interface Target {
+  endpoint: string;
+  mode: StorageMode;
+  /** Changes not yet sent; null removes the key. */
+  pending: Map<string, unknown>;
+  timer: number;
+  sending: boolean;
+}
+
+const target = (endpoint: string): Target => ({
+  endpoint,
+  mode: 'browser',
+  pending: new Map(),
+  timer: 0,
+  sending: false,
+});
+const workspace = target(ENDPOINT);
+const user = target(USER_ENDPOINT);
+const isUserKey = (key: string): boolean => key.startsWith(USER_PREFIX);
+const targetOf = (key: string): Target => (isUserKey(key) ? user : workspace);
 const cache = new Map<string, unknown>();
-/** Changes not yet sent; null removes the key. */
-const pending = new Map<string, unknown>();
-let timer = 0;
-let sending = false;
 
 // --- browser copy -----------------------------------------------------------------
 
@@ -102,37 +125,51 @@ const toRaw = (key: string, value: unknown): string =>
 
 // --- start ------------------------------------------------------------------------
 
+/** A file's entries, or null when the backend has none set up or cannot be reached. */
+async function fetchFile(endpoint: string): Promise<Record<string, unknown> | null> {
+  try {
+    const response = await fetch(endpoint, { signal: AbortSignal.timeout(START_TIMEOUT_MS) });
+    if (!response.ok) {
+      if (response.status !== 503) console.warn(`${endpoint} unavailable:`, response.status);
+      return null; // 503: no file set up
+    }
+    return { ...((await response.json()) as WorkspaceFile).entries };
+  } catch (error) {
+    console.warn(`${endpoint} unavailable; saving in this browser only`, error);
+    return null;
+  }
+}
+
 async function start(): Promise<void> {
   if (typeof window === 'undefined') return; // tests
-  let file: WorkspaceFile;
-  try {
-    const response = await fetch(ENDPOINT, { signal: AbortSignal.timeout(START_TIMEOUT_MS) });
-    if (!response.ok) {
-      if (response.status !== 503) console.warn('workspace unavailable:', response.status);
-      return; // 503: no workspace file set up
-    }
-    file = (await response.json()) as WorkspaceFile;
-  } catch (error) {
-    console.warn('workspace unavailable; saving in this browser only', error);
-    return;
+  const [entries, userEntries] = await Promise.all([fetchFile(ENDPOINT), fetchFile(USER_ENDPOINT)]);
+  if (userEntries) {
+    user.mode = 'file';
+    for (const [key, value] of Object.entries(userEntries)) cache.set(key, value);
   }
-  mode = 'file';
-  const entries = { ...(file.entries ?? {}) };
-  if (browserGet(SYNCED_KEY) === null) {
-    const added = browserAdditions(entries, browserEntries());
-    for (const [key, value] of Object.entries(added)) {
-      entries[key] = value;
-      pending.set(key, value);
+  if (entries) {
+    workspace.mode = 'file';
+    if (browserGet(SYNCED_KEY) === null) {
+      const browser = Object.fromEntries(Object.entries(browserEntries()).filter(([key]) => !isUserKey(key)));
+      const added = browserAdditions(entries, browser);
+      for (const [key, value] of Object.entries(added)) {
+        entries[key] = value;
+        workspace.pending.set(key, value);
+      }
+      browserSet(SYNCED_KEY, '1');
+      void flush(workspace);
     }
-    browserSet(SYNCED_KEY, '1');
-    void flush();
+    for (const [key, value] of Object.entries(entries)) cache.set(key, value);
+    const theme = entries[THEME_KEY];
+    if (typeof theme === 'string') browserSet(THEME_KEY, theme);
   }
-  for (const [key, value] of Object.entries(entries)) cache.set(key, value);
-  const theme = entries[THEME_KEY];
-  if (typeof theme === 'string') browserSet(THEME_KEY, theme);
-  window.addEventListener('pagehide', () => void flush(true));
+  const flushAll = (): void => {
+    void flush(workspace, true);
+    void flush(user, true);
+  };
+  window.addEventListener('pagehide', flushAll);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') void flush(true);
+    if (document.visibilityState === 'hidden') flushAll();
   });
 }
 
@@ -140,20 +177,21 @@ await start();
 
 // --- sending ----------------------------------------------------------------------
 
-function schedule(delay = SAVE_DELAY_MS): void {
-  window.clearTimeout(timer);
-  timer = window.setTimeout(() => void flush(), delay);
+function schedule(to: Target, delay = SAVE_DELAY_MS): void {
+  window.clearTimeout(to.timer);
+  to.timer = window.setTimeout(() => void flush(to), delay);
 }
 
-async function flush(leaving = false): Promise<void> {
-  if (pending.size === 0 || (sending && !leaving)) return;
-  window.clearTimeout(timer);
+async function flush(to: Target, leaving = false): Promise<void> {
+  const { pending } = to;
+  if (pending.size === 0 || (to.sending && !leaving)) return;
+  window.clearTimeout(to.timer);
   const batch = new Map(pending);
   pending.clear();
-  sending = true;
+  to.sending = true;
   try {
     const body = JSON.stringify({ entries: Object.fromEntries(batch) });
-    const response = await fetch(ENDPOINT, {
+    const response = await fetch(to.endpoint, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body,
@@ -161,26 +199,27 @@ async function flush(leaving = false): Promise<void> {
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
   } catch (error) {
-    console.warn('workspace save failed; retrying', error);
+    console.warn(`${to.endpoint} save failed; retrying`, error);
     for (const [key, value] of batch) if (!pending.has(key)) pending.set(key, value);
-    schedule(RETRY_MS);
+    schedule(to, RETRY_MS);
   } finally {
-    sending = false;
+    to.sending = false;
   }
-  if (pending.size > 0 && !leaving) schedule();
+  if (pending.size > 0 && !leaving) schedule(to);
 }
 
 function write(key: string, value: unknown): void {
-  if (mode !== 'file') return;
-  pending.set(key, value);
-  schedule();
+  const to = targetOf(key);
+  if (to.mode !== 'file') return;
+  to.pending.set(key, value);
+  schedule(to);
 }
 
 // --- the API the rest of the app uses ------------------------------------------------
 
 /** The saved value, parsed from JSON, or undefined. */
 export function load(key: string): unknown {
-  if (mode === 'file') return cache.has(key) ? structuredClone(cache.get(key)) : undefined;
+  if (targetOf(key).mode === 'file') return cache.has(key) ? structuredClone(cache.get(key)) : undefined;
   const raw = browserGet(key);
   if (raw === null) return undefined;
   try {
@@ -205,7 +244,7 @@ export function forget(key: string): void {
 
 /** A plain string, for values read before the scripts load (the theme in index.html). */
 export function loadText(key: string): string | undefined {
-  if (mode === 'file') {
+  if (targetOf(key).mode === 'file') {
     const value = cache.get(key);
     return typeof value === 'string' ? value : undefined;
   }
@@ -220,17 +259,23 @@ export function saveText(key: string, value: string): void {
 
 /** Where saves go: the backend's workspace file, or this browser only. */
 export function storageMode(): StorageMode {
-  return mode;
+  return workspace.mode;
 }
 
 /** Everything, in the workspace file's shape, for a backup download. */
 export async function exportWorkspace(): Promise<WorkspaceFile> {
-  if (mode === 'file') {
-    await flush();
-    return { version: 1, entries: Object.fromEntries(cache) };
+  let entries: Record<string, unknown>;
+  if (workspace.mode === 'file') {
+    await flush(workspace);
+    entries = Object.fromEntries(cache);
+  } else {
+    entries = browserEntries();
   }
-  return { version: 1, entries: browserEntries() };
+  return { version: 1, entries: withoutUserKeys(entries) };
 }
+
+const withoutUserKeys = (entries: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(entries).filter(([key]) => !isUserKey(key)));
 
 /** The file's entries, or an error saying it is not an exported workspace. */
 export function checkWorkspaceFile(file: unknown): Record<string, unknown> {
@@ -247,10 +292,10 @@ export function checkWorkspaceFile(file: unknown): Record<string, unknown> {
 
 /** Replace everything with an exported file. The caller reloads the page. */
 export async function importWorkspace(file: unknown): Promise<void> {
-  const entries = checkWorkspaceFile(file);
-  window.clearTimeout(timer);
-  pending.clear();
-  if (mode === 'file') {
+  const entries = withoutUserKeys(checkWorkspaceFile(file));
+  window.clearTimeout(workspace.timer);
+  workspace.pending.clear();
+  if (workspace.mode === 'file') {
     const response = await fetch(ENDPOINT, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -263,6 +308,6 @@ export async function importWorkspace(file: unknown): Promise<void> {
       throw new Error(body?.error?.message ?? `Import failed (HTTP ${response.status}).`);
     }
   }
-  for (const key of Object.keys(browserEntries())) browserRemove(key);
+  for (const key of Object.keys(withoutUserKeys(browserEntries()))) browserRemove(key);
   for (const [key, value] of Object.entries(entries)) browserSet(key, toRaw(key, value));
 }

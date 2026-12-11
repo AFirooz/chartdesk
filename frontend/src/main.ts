@@ -32,6 +32,7 @@ import { openDrawingSettings } from './ui/drawing-dialog';
 import { DrawingList } from './ui/drawing-list';
 import { openIndicatorSettings } from './ui/indicator-dialog';
 import { Legend } from './ui/legend';
+import { ScaleCorner } from './ui/scale-corner';
 import { SymbolPanel } from './ui/symbol-panel';
 import { Toolbar } from './ui/toolbar';
 
@@ -48,6 +49,7 @@ interface View {
   timeframe: ChartTimeframe;
   timeframes: Record<string, ChartTimeframe>; // last timeframe per symbol, by symbolKey
   logScale: boolean;
+  countdown: boolean; // the time left in the current bar, under the last price
 }
 
 const symbolKey = (assetClass: AssetClass, symbol: string): string => `${assetClass}:${symbol}`;
@@ -64,11 +66,14 @@ function loadView(): View {
     timeframe: '1d',
     timeframes: {},
     logScale: false,
+    countdown: false,
   };
   const saved = load(STORAGE_KEY);
   const view: View = { ...fallback, ...(typeof saved === 'object' ? saved : {}) };
   if (!(view.assetClass in FIRST_SYMBOL)) view.assetClass = fallback.assetClass;
   view.timeframe = validTimeframe(view.timeframe) ?? fallback.timeframe;
+  view.logScale = view.logScale === true;
+  view.countdown = view.countdown === true;
   const timeframes: Record<string, ChartTimeframe> = {};
   for (const [key, value] of Object.entries(view.timeframes ?? {})) {
     const timeframe = validTimeframe(value);
@@ -166,6 +171,25 @@ chart.api.subscribeCrosshairMove((param) => {
 });
 legend.render();
 
+const scaleCorner = new ScaleCorner(chart.api, {
+  onAuto: (on) => {
+    chart.setAutoScale(on);
+    refreshScale();
+  },
+  onLog: (on) => {
+    view.logScale = on;
+    applyScale(); // turning log on or off also turns auto on
+    drawings.scaleChanged();
+  },
+  onCountdown: (on) => {
+    view.countdown = on;
+    applyScale();
+  },
+});
+chartElement.append(scaleCorner.element);
+// A drag on the price axis turns auto off; a double-click on it turns it back on.
+chartElement.addEventListener('dblclick', () => requestAnimationFrame(refreshScale));
+
 // Dragging a pane separator: the pane rows follow it, and the heights are kept after.
 let dragging = false;
 chartElement.addEventListener('pointerdown', () => {
@@ -177,6 +201,7 @@ chartElement.addEventListener('pointerdown', () => {
   requestAnimationFrame(follow);
 });
 window.addEventListener('pointerup', () => {
+  refreshScale();
   if (!dragging) return;
   dragging = false;
   indicators.saveHeights();
@@ -234,11 +259,6 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
     view.timeframe = timeframe;
     void show();
   },
-  onLogScale: (on) => {
-    view.logScale = on;
-    applyScale();
-    drawings.scaleChanged();
-  },
   onTheme: (name) => applyTheme(name),
   onExportWorkspace: () => void exportToFile(),
   onImportWorkspace: importFromFile,
@@ -292,8 +312,14 @@ function status(message: string | null, isError = false): void {
 
 function applyScale(): void {
   chart.setLogScale(view.logScale);
-  toolbar.setLogScale(view.logScale);
+  chart.setCountdown(view.countdown);
+  refreshScale();
   save();
+}
+
+/** The corner buttons as the chart is now; the library turns auto off when the axis is dragged. */
+function refreshScale(): void {
+  scaleCorner.set({ auto: chart.autoScale, log: view.logScale, countdown: view.countdown });
 }
 
 function save(): void {
@@ -319,6 +345,7 @@ async function show(): Promise<void> {
     panel.setCurrent({ assetClass: view.assetClass, symbol: instrument.symbol });
     toolbar.setInstrument(instrument);
     document.title = `${instrument.symbol} ${TIMEFRAME_LABELS[view.timeframe]}`;
+    refreshScale(); // a new chart starts with auto on
     status(null);
     save();
   } catch (error) {

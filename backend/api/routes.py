@@ -199,6 +199,31 @@ def export_workspace(request: Request) -> Any:
     )
 
 
+def _user(request: Request) -> WorkspaceStore | None:
+    return request.app.state.user
+
+
+_NO_USER = ("not_configured", "No user file is set up.", 503)
+
+
+@router.get("/user")
+def get_user(request: Request) -> Any:
+    """The owner's own settings (data/user.json): {"version", "entries"}, keys under
+    `chartdesk.user.`. 503 without a file set up."""
+    store = _user(request)
+    return store.export() if store else _error(*_NO_USER)
+
+
+@router.patch("/user", status_code=204, response_model=None)
+def patch_user(request: Request, entries: Annotated[dict[str, Any], Body(embed=True)]) -> Any:
+    """{"entries": {key: value}} sets those keys; a null value removes the key."""
+    store = _user(request)
+    if not store:
+        return _error(*_NO_USER)
+    store.update(entries)
+    return Response(status_code=204)
+
+
 @router.websocket("/stream")
 async def stream(websocket: WebSocket) -> None:
     """Sends {"type": "bar", "bar": ...} each time the current bar changes. On failure sends

@@ -972,10 +972,8 @@ dialog.settings .line-row {
   grid-template-columns: 1fr 34px 62px 76px;
 }
 
-dialog.settings .line-row label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+dialog.settings .line-row.unnamed {
+  grid-template-columns: 34px 62px 76px;
 }
 
 dialog.settings input[type='checkbox'] {
@@ -1014,4 +1012,47 @@ button.danger {
    layer overrides it over a drawing or handle. */
 #chart .tv-lightweight-charts {
   cursor: var(--cross-cursor), crosshair;
+}
+
+/* A, L and the countdown clock in the corner under the price axis */
+.scale-corner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.scale-corner button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
+  border-color: transparent;
+}
+
+.scale-corner button .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.scale-corner button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--border);
+  border-color: transparent;
+}
+
+.scale-corner button.active,
+.scale-corner button.active:hover:not(:disabled) {
+  color: var(--active);
+  background: var(--active-bg);
 }

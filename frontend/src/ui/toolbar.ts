@@ -1,4 +1,4 @@
-// The top toolbar: asset class, symbol search, timeframes, log toggle, data-source
+// The top toolbar: asset class, symbol search, timeframes, data-source
 // label, workspace backup, theme.
 
 import {
@@ -26,7 +26,6 @@ export interface ToolbarHandlers {
   onAssetClass(assetClass: AssetClass): void;
   onInstrument(instrument: Instrument): void;
   onTimeframe(timeframe: ChartTimeframe): void;
-  onLogScale(on: boolean): void;
   onTheme(name: ThemeName): void;
   onExportWorkspace(): void;
   onImportWorkspace(): void;
@@ -37,7 +36,6 @@ export class Toolbar {
   private readonly search: SymbolSearch;
   private readonly name = document.createElement('span');
   private readonly timeframeButtons = new Map<ChartTimeframe, HTMLButtonElement>();
-  private readonly logButton = document.createElement('button');
   private readonly source = document.createElement('span');
   private readonly live = document.createElement('span');
   private readonly themeSelect = document.createElement('select');
@@ -70,12 +68,6 @@ export class Toolbar {
       this.timeframeButtons.set(timeframe, button);
       timeframes.append(button);
     }
-
-    this.logButton.textContent = 'log';
-    this.logButton.title = 'Logarithmic price scale';
-    this.logButton.addEventListener('click', () => {
-      handlers.onLogScale(!this.logButton.classList.contains('active'));
-    });
 
     this.themeSelect.title = 'Theme';
     for (const item of themes) {
@@ -113,7 +105,6 @@ export class Toolbar {
       this.classSelect,
       this.search.element,
       timeframes,
-      this.logButton,
       menu('Indicators', indicators, handlers.onAddIndicator, [], 'Filter indicators'),
       this.name,
       spacer,
@@ -165,10 +156,6 @@ export class Toolbar {
     for (const [value, button] of this.timeframeButtons) {
       button.classList.toggle('active', value === timeframe);
     }
-  }
-
-  setLogScale(on: boolean): void {
-    this.logButton.classList.toggle('active', on);
   }
 
   setTheme(name: ThemeName): void {

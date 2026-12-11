@@ -16,6 +16,7 @@ const PATHS = {
   unlock: '<rect x="4" y="8" width="10" height="7.5" rx="1"/><path d="M6 8V6a3 3 0 0 1 5.8-1.1"/>',
   flag: '<path d="M4.5 16V2.5M4.5 3h9l-2.2 3.5 2.2 3.5h-9"/>',
   plus: '<path d="M9 3.5v11M3.5 9h11"/>',
+  clock: '<circle cx="9" cy="9" r="6.5"/><path d="M9 5.5V9l2.4 1.6"/>',
   close: '<path d="M5 5l8 8M13 5l-8 8"/>',
   chevronLeft: '<path d="M11 4L6 9l5 5"/>',
   chevronRight: '<path d="M7 4l5 5-5 5"/>',

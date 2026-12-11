@@ -1,4 +1,4 @@
-// Chart setup, the theme, the scale toggle and history loading.
+// Chart setup, the theme, the price scale (auto, log), the bar countdown and history loading.
 
 import {
   BarSeries,
@@ -24,6 +24,7 @@ import type { Theme } from '../theme';
 import { fitWithoutSpikes } from './autoscale';
 import { LiveFeed, mergeBar, type LiveMode } from './live';
 import { formatPrice } from './price';
+import { CountdownLabel, closeTime } from './countdown';
 import { CrosshairLines } from './crosshair';
 import { crosshairKind, formatCrosshair, formatTick, type CrosshairKind, type TickKind } from './time';
 
@@ -92,6 +93,8 @@ export class Chart {
   private loadingOlder = false;
   private crosshair: CrosshairKind = 'time';
   private readonly crosshairLines: CrosshairLines;
+  private readonly countdown: CountdownLabel;
+  private countdownOn = false;
   private theme: Theme;
   private priceFormat?: PriceFormat;
   private lastPrice?: IPriceLine;
@@ -130,6 +133,13 @@ export class Chart {
       },
     });
     this.crosshairLines = new CrosshairLines(this.api, () => this.theme.chart.crosshair);
+    this.countdown = new CountdownLabel(() => {
+      const bar = this.bars.at(-1);
+      if (!bar || !this.current) return undefined;
+      const { assetClass, timeframe } = this.current;
+      const color = bar.close >= bar.open ? this.theme.lastUp : this.theme.lastDown;
+      return { price: bar.close, close: closeTime(assetClass, timeframe, bar.time), color };
+    });
     this.series = this.addPriceSeries();
     this.api.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       if (!range) return;
@@ -204,6 +214,7 @@ export class Chart {
     }
     const old = this.series;
     old.detachPrimitive(this.crosshairLines); // before the new series takes it
+    if (this.countdownOn) old.detachPrimitive(this.countdown);
     const range = this.api.timeScale().getVisibleLogicalRange();
     this.lastPrice = undefined;
     this.series = this.addPriceSeries();
@@ -237,6 +248,7 @@ export class Chart {
         ? this.api.addSeries(BarSeries, { ...common, openVisible: true, thinBars: true })
         : this.api.addSeries(CandlestickSeries, common);
     series.attachPrimitive(this.crosshairLines); // first, so under every other primitive
+    if (this.countdownOn) series.attachPrimitive(this.countdown);
     return series;
   }
 
@@ -265,6 +277,23 @@ export class Chart {
     this.api.priceScale('right').applyOptions({
       mode: on ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
     });
+  }
+
+  /** Fit the price axis to the visible bars; off when the axis was dragged by hand. */
+  get autoScale(): boolean {
+    return this.api.priceScale('right').options().autoScale;
+  }
+
+  setAutoScale(on: boolean): void {
+    this.api.priceScale('right').applyOptions({ autoScale: on });
+  }
+
+  /** The time left in the current bar, under the last-price label. */
+  setCountdown(on: boolean): void {
+    if (on === this.countdownOn) return;
+    this.countdownOn = on;
+    if (on) this.series.attachPrimitive(this.countdown);
+    else this.series.detachPrimitive(this.countdown);
   }
 
   private startLive(): void {

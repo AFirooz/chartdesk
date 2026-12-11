@@ -18,7 +18,13 @@ import {
   withProfileClear,
   withStyle,
 } from '../drawings/style';
-import { checkbox, colorInput, integerInput, labelled, modal, section, select } from './controls';
+import {
+  drawingDefault,
+  drawingSettings,
+  resetDrawing,
+  saveDrawingDefault,
+} from '../defaults';
+import { checkbox, colorInput, defaultButtons, integerInput, labelled, modal, section, select } from './controls';
 
 export const KIND_NAMES: Record<Drawing['kind'], string> = {
   line: 'Trend line',
@@ -159,11 +165,21 @@ export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) 
   dialog.append(options);
 
   const footer = document.createElement('footer');
+  const buttons = defaultButtons({
+    saved: () => drawingDefault(drawing.kind) !== undefined,
+    reset: () => {
+      set(resetDrawing(drawing));
+      dialog.close();
+      openDrawingSettings(drawing, onChange); // the controls show the reset values
+    },
+    save: () => saveDrawingDefault(drawing.kind, drawingSettings(drawing)),
+    forget: () => saveDrawingDefault(drawing.kind, undefined),
+  });
   const close = document.createElement('button');
   close.textContent = 'Close';
   close.className = 'active';
   close.addEventListener('click', () => dialog.close());
-  footer.append(document.createElement('span'), close);
+  footer.append(buttons, close);
   dialog.append(footer);
   document.body.append(dialog);
   dialog.showModal();

@@ -1,5 +1,6 @@
-// Settings dialog for one indicator: its inputs, and colour / width / style /
-// visibility for each line. Changes apply to the chart as they are made.
+// Settings dialog for one indicator: its inputs, and colour / width / style for
+// each line (named only when there are several). Changes apply to the chart as they are made. The footer
+// saves them as the type's default for new ones (defaults.ts), or resets to it.
 
 import {
   LINE_STYLES,
@@ -9,8 +10,9 @@ import {
   type InputValue,
   type LineSettings,
 } from '../indicators/common';
+import { indicatorDefault, saveIndicatorDefault } from '../defaults';
 import { createInstance, type Instance } from '../indicators/store';
-import { integerInput, labelled, modal, numberInput, section, select } from './controls';
+import { defaultButtons, integerInput, labelled, modal, numberInput, section, select } from './controls';
 
 export function openIndicatorSettings(
   initial: Instance,
@@ -47,7 +49,7 @@ export function openIndicatorSettings(
       const current = settings?.[line.key];
       if (!current) continue;
       style.append(
-        lineRow(line.label, current, line.kind === 'histogram', (patch) => {
+        lineRow(def.lines.length > 1 ? line.label : '', current, line.kind === 'histogram', (patch) => {
           instance.lines[line.key] = { ...instance.lines[line.key]!, ...patch };
           apply();
         }),
@@ -55,18 +57,21 @@ export function openIndicatorSettings(
     }
 
     const footer = document.createElement('footer');
-    const defaults = document.createElement('button');
-    defaults.textContent = 'Defaults';
-    defaults.addEventListener('click', () => {
-      instance = { ...createInstance(def), id: instance.id, visible: instance.visible };
-      apply();
-      render();
+    const buttons = defaultButtons({
+      saved: () => indicatorDefault(def.type) !== undefined,
+      reset: () => {
+        instance = { ...createInstance(def), id: instance.id, visible: instance.visible };
+        apply();
+        render();
+      },
+      save: () => saveIndicatorDefault(def.type, { inputs: instance.inputs, lines: instance.lines }),
+      forget: () => saveIndicatorDefault(def.type, undefined),
     });
     const close = document.createElement('button');
     close.textContent = 'Close';
     close.className = 'active';
     close.addEventListener('click', () => dialog.close());
-    footer.append(defaults, close);
+    footer.append(buttons, close);
 
     dialog.replaceChildren(heading, inputs, style, footer);
   };
@@ -95,13 +100,8 @@ function lineRow(
   const row = document.createElement('div');
   row.className = 'line-row';
 
-  const visible = document.createElement('input');
-  visible.type = 'checkbox';
-  visible.checked = settings.visible;
-  visible.title = 'Show this line';
-  visible.addEventListener('change', () => set({ visible: visible.checked }));
-
   const name = document.createElement('span');
+  name.className = 'line-name';
   name.textContent = label;
 
   const color = document.createElement('input');
@@ -116,9 +116,11 @@ function lineRow(
   const style = select(LINE_STYLES, settings.style, (value) => set({ style: value }));
   style.title = 'Line style';
 
-  const toggle = document.createElement('label');
-  toggle.append(visible, name);
-  row.append(toggle, color);
+  if (label) row.append(name, color);
+  else {
+    row.classList.add('unnamed'); // one line: the section says what it is
+    row.append(color);
+  }
   if (!histogram) row.append(width, style); // columns have neither
   return row;
 }

@@ -23,6 +23,7 @@ import type { AssetClass, Bar, Timeframe } from '../api/client';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
 import { crosshairKind, formatCrosshair } from '../chart/time';
+import { startDrawing } from '../defaults';
 import { textOn, theme } from '../theme';
 import { boxTool } from './box';
 import { ProfileCache, createFrvpTool, pinShift } from './frvp';
@@ -42,7 +43,7 @@ import {
   type Drawing,
   type DrawingKind,
 } from './store';
-import { resolveStyle, startStyle } from './style';
+import { resolveStyle } from './style';
 
 export type ToolName = 'select' | DrawingKind;
 
@@ -544,7 +545,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 }
 
-/** A new drawing in the current theme's colour, with its tool's last width and line style. */
+/** A new drawing: the tool's saved default, else the theme's colour with its last width and line style. */
 function withLastStyles(drawing: Drawing): Drawing {
-  return startStyle(drawing, loadLastStyles()[drawing.kind], theme().drawing);
+  return startDrawing(drawing, loadLastStyles()[drawing.kind]);
 }

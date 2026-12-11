@@ -513,7 +513,7 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 ## Owner's additions (2026-12-08)
 
-Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4 (done), F5 (done), F8 (done), F9 (done), then F10 and F11 (planned 2026-12-10, in that order). Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4 (done), F5 (done), F8 (done), F9 (done), F10 (done), F11 (done), then F12 and F13 (2026-12-11). Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
 
 ### F1. Log scale: audit and make it correct
 
@@ -760,7 +760,7 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
 - **Done when:** RSI and MACD show in panes below in both themes, with settings, hide, remove and resize; panes survive reload and a symbol switch; the price pane's log toggle, drawings and volume profile work as before.
 - **As built (2026-12-11):** 86 pane scripts, so 121 indicators in all.
   - Script API: `s.pane({ format })` (`'price'`, `'compact'` for volumes, or a number of decimals; default 2), `s.level(value)`, `s.histogram(key, label, values, colour)`, `s.apply(indicator, values)` (a library indicator over another one's values, for signal lines) and `s.when(values, keep)` (splits values so each part has its colour). `IndicatorDef` gains `pane` and `levels(inputs)`; `LineDef` gains `kind: 'histogram'`.
-  - Histograms are two series: positive and negative (MACD, TTM squeeze, WAE, derivative oscillator), rising and falling (Awesome, Accelerator) or up and down bars (Volume). The settings dialog shows only colour and the show switch for them.
+  - Histograms are two series: positive and negative (MACD, TTM squeeze, WAE, derivative oscillator), rising and falling (Awesome, Accelerator) or up and down bars (Volume). The settings dialog shows only colour for them.
   - Layer: a pane script's series go in a new pane at the bottom (`addSeries(..., paneIndex)`), so panes follow the order indicators were added; the library removes a pane when its last series goes. Levels are dashed price lines on the first series, kept in view by its autoscale. Values read in the pane's format in the legend and on its scale.
   - Heights: the pane's stretch factor as a share of the price pane's (`Instance.height`, 0.05 to 20, default 0.3), read after each drag (pointerup) and set when the pane is created.
   - Crosshair: one `CrosshairLines` per pane (series primitive, bottom z-order); the vertical line in every pane, the horizontal one only in the pane under the mouse (`paneIndex`). Detached by hand before a pane's series are removed: the library does not detach primitives on `removeSeries`, and a listener that throws stops the chart's later ones.
@@ -770,7 +770,18 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
   - Scaling: ROC is shown in percent (the library gives a fraction); Stochastic RSI's K and D are SMAs of the library's raw value times 100, as on TradingView. OBV, A/D, PVT and Williams A/D are cumulative from the first loaded bar.
   - **Skipped:** TD Sequential (counts), Swing Index and Accumulative Swing Index (a futures limit move), Market Facilitation Index (meant as coloured bars).
   - **Library definitions (owner, 2026-12-11):** SMMA, LSMA and Ichimoku now use the library fully, under its names: "Wilder's Smoothed Moving Average (SMMA)" (`WSMA`), "Linear Regression (LSMA)" (`LinearRegression`'s `prediction`, the fitted line one bar ahead; the offset input is gone) and "Ichimoku Cloud" (`IchimokuCloud`: lines start when the 52-bar window is full; no displacement, no Chikou). Types, the remaining input keys and the line keys are unchanged, so saved charts load. Our own `lsma.ts`, `smma.ts`, `ichimoku.ts` and their reference tests are removed. Scripts take `alsoKnownAs` (other names, not shown), which the menu filter matches too (an exact other name ranks first, one it starts with next); set on these three and on Momentum (MOM, MTM).
+  - **No per-line show switch (owner, 2026-12-11):** removed from the settings dialog, and a single line is not named there. `restore` makes every line visible, so a line hidden before shows again; the legend's hide acts on the whole indicator.
   - **Files (owner, 2026-12-11):** the scripts are grouped by category instead of one file each: `moving-averages.ts`, `bands-and-stops.ts`, `oscillators-part1.ts` and `-part2.ts` (split by name, a file past about 30 scripts gets parts), `trend-strength.ts`, `volatility.ts` and `volume.ts`, one `export const` per script. `scripts/index.ts` loads every export of every file (`import.meta.glob`), so a new script needs no list entry, and it throws if two share a type. No index of which file holds what: grep for the type, e.g. `grep -rn "type: 'rsi'" frontend/src/indicators/scripts`.
+
+### F12. Price axis corner: auto, log, bar countdown (owner, 2026-12-11)
+
+- **Asked:** A and L toggles on the price axis, in place of the toolbar's log button; a toggle for a countdown to the current bar's close on the last-price label.
+- **As built (2026-12-11):** `ui/scale-corner.ts` fills the empty square under the price axis (sized from `priceScale('right').width()` and `timeScale().height()`, on the time scale's size changes) with A, L and a clock. A is the price scale's `autoScale`: the library turns it off when the axis is dragged and on with a double-click or a log switch, so the button re-reads it after pointerup, double-click and a new chart. L and the clock are saved in the view (`logScale`, `countdown`). The countdown is a series primitive (`chart/countdown.ts`) with one price-axis label one label height (11 px font: 15.6 px) under the last price, in its colour, redrawn every second. Close times: the next bar for crypto and intraday; stocks' and FX's D/W/M bars end at 20:00 / 17:00 New York on their date, Friday, or the month's last weekday (no holiday calendar). Hidden once past.
+
+### F13. Defaults per indicator and drawing tool (owner, 2026-12-11)
+
+- **Asked:** "Save as default" in each indicator's and drawing's settings; per user, in a JSON file that will later also hold saved layouts.
+- **As built (2026-12-11):** a second backend file, `data/user.json` beside the workspace file (`/api/user`, GET and PATCH, keys under `chartdesk.user.`; the workspace refuses those keys and the user file every other). `storage.ts` sends each key to its file; workspace export and import leave user keys out. `defaults.ts` keeps `chartdesk.user.indicatorDefaults` (type → inputs and line choices; `createInstance` starts from it, checked by `restore`) and `chartdesk.user.drawingDefaults` (kind → style and options: line and hline style and extend, box style, profile rows, value area, clear and dates; never anchors, lock, hide or show-on). Dialog footers: Reset (to the saved default, else built-in), Save as default, Forget default (while one is saved). Without a saved default a new drawing keeps the old rule (theme colour, the tool's last width and line style).
 
 ### Later, not planned yet
 
@@ -778,6 +789,9 @@ Do not build these; they are here so F10 and F11 do not close the door on them.
 
 - **Strategies and backtesting** (owner, 2026-12-10: wanted later, details open). The idea so far: a strategy is a script in F10's format that also calls `buy()` and `sell()`, run bar by bar by our own small engine (positions, fees, stops, a trades list, an equity curve). `indicatorts`' backtest was looked at and is too basic (one gain number per strategy).
 - **Pine Script:** skipped (owner, 2026-12-10). If it comes back: PineTS, or plain TypeScript or Python.
+- **Saved layouts** (owner, 2026-12-11: to think about). They go in `data/user.json` (F13).
+- **Regular-hours toggle for stocks** (owner, 2026-12-11: to think about). Bars include pre-market and after-hours trading now, and stay that way.
+- **Skipped (owner, 2026-12-11):** milestone 10 (crypto volume summed across exchanges) and the rest of "Target look" beyond F12.
 
 ### Target look: the owner's TradingView layout
 
@@ -866,7 +880,7 @@ Nothing below blocks milestones 0 to 5 except the first item.
 - [ ] Create an OANDA demo account and put its API token in `.env` (needed for milestone 7)
 - [ ] Schwab: wait for the Trader API app to show "Ready for Use", then add the app key and secret to `.env` (needed for milestone 8)
 - [ ] FOREX.com: ask support for REST API access on a demo login and an AppKey (needed for milestone 9)
-- [ ] Confirm indicator defaults: LSMA 25, SMMA 7, Ichimoku 9 / 26 / 52 / 26, and preferred colours. The owner's notes use SMMA 200 on `low` (green) and LSMA 200 on `close` (purple); say if those should be the defaults instead.
-- [ ] Confirm that showing extended-hours stock bars is acceptable in version 1
-- [ ] F1: a TradingView screenshot in log scale of BTC/USD 1d with SMMA 200 low, LSMA 200 close, one trend line and one volume profile, plus a sentence on what looked wrong
-- [ ] F5: confirm the storage choice: one JSON file under `data/`, no database
+- [x] Indicator defaults: built-in ones stay as they are; the owner saves their own per indicator instead (F13, 2026-12-11)
+- [x] Extended-hours stock bars: shown, and kept (2026-12-11); a regular-hours toggle is under "Later"
+- [x] F1 screenshot: dropped (2026-12-11); F1 is done
+- [x] F5 storage: JSON files under `data/`, no database (confirmed 2026-12-11)

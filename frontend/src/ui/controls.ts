@@ -139,3 +139,46 @@ export function confirmDialog(message: string, confirm: string): Promise<boolean
     cancel.focus(); // Enter does not delete by accident
   });
 }
+
+/**
+ * The footer buttons for a saved default: Reset (to the saved default, or the
+ * built-in settings when none is saved), Save as default, and Forget default
+ * (shown while one is saved).
+ */
+export function defaultButtons(actions: {
+  saved(): boolean;
+  reset(): void;
+  save(): void;
+  forget(): void;
+}): HTMLElement {
+  const group = document.createElement('span');
+  const button = (text: string, title: string): HTMLButtonElement => {
+    const element = document.createElement('button');
+    element.textContent = text;
+    element.title = title;
+    group.append(element);
+    return element;
+  };
+  const reset = button('Reset', '');
+  const save = button('Save as default', 'New ones start with these settings, on every symbol');
+  const forget = button('Forget default', 'New ones start with the built-in settings again; this one stays as it is');
+  const sync = (): void => {
+    forget.hidden = !actions.saved();
+    reset.title = actions.saved() ? 'Back to your saved default' : 'Back to the built-in settings';
+  };
+  let timer = 0;
+  reset.addEventListener('click', () => actions.reset());
+  save.addEventListener('click', () => {
+    actions.save();
+    sync();
+    save.textContent = 'Saved';
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => (save.textContent = 'Save as default'), 1200);
+  });
+  forget.addEventListener('click', () => {
+    actions.forget();
+    sync();
+  });
+  sync();
+  return group;
+}

@@ -66,6 +66,10 @@ the same workspace, and it survives restarts. `data/` is never committed.
   last save wins. Nothing is merged.
 - If the backend has no workspace file, the app saves in the browser only, as
   before (hover **Workspace** to see which).
+- **Your defaults** (each indicator's and drawing tool's "Save as default") apply
+  to every symbol and are kept apart, in `data/user.json` next to the workspace
+  file (later also saved layouts). A workspace export or import leaves them out;
+  back them up by copying that file.
 
 ## Indicators
 
@@ -76,6 +80,11 @@ second instance. Each appears in the legend at the top-left of the chart, with
 its values under the crosshair. Hover a legend row for hide, settings and remove;
 double-clicking the name also opens settings. Settings apply as you change them
 and are remembered across reloads.
+
+In the settings, **Save as default** makes new ones of that indicator start with
+these inputs and colours, on every symbol. **Reset** goes back to your default (or
+the built-in settings when none is saved); **Forget default** drops it, so new ones
+start with the built-in settings again.
 
 Each symbol keeps its own indicators; a new symbol starts with none.
 
@@ -107,7 +116,7 @@ added:
 - **Volume:** volume, OBV, accumulation/distribution, Chaikin oscillator and
   money flow, MFI, force index, Klinger, ease of movement, PVT, NVI, PVI and more.
 
-A pane has its own scale (always linear: the log toggle acts on the price chart)
+A pane has its own scale (always linear: the **L** button acts on the price chart)
 and its legend row at its top-left. Drag the line between two panes to resize
 them; the height is kept with the indicator. Hiding an indicator keeps its pane;
 removing it closes the pane. Guides such as RSI's 70 and 30 are dashed grey
@@ -119,8 +128,10 @@ lines. Drawings and the volume profile stay on the price chart.
 - Histograms (MACD, Awesome oscillator, volume) are drawn as two parts, each with
   its own colour: positive and negative, rising and falling, or up and down bars.
 
-Every line has its own colour, width (1 to 4 px), style (solid, dashed, dotted)
-and show/hide switch. Sources are open, high, low, close, hl2, hlc3 and ohlc4.
+Every line has its own colour, width (1 to 4 px) and style (solid, dashed, dotted);
+a line is named in the settings only when the indicator has several. Lines are not
+hidden one by one: the legend's eye hides the whole indicator. Sources are open,
+high, low, close, hl2, hlc3 and ohlc4.
 Switching theme does not change them.
 
 - Wilder's Smoothed Moving Average, Linear Regression and Ichimoku are the
@@ -154,6 +165,11 @@ press-and-drag.
 - **Select and edit.** Click a drawing to select it. Drag its body to move it
   whole, or a handle to reshape it. Delete or Backspace removes it; Escape
   cancels a drawing in progress.
+- **Defaults.** In a drawing's settings, **Save as default** makes new drawings
+  of that tool start with its style and options (extend; for the volume profile
+  rows, value area, transparent fills and dates). **Reset** and **Forget default**
+  work as for indicators. Without a saved default a new drawing takes the theme's
+  colour and the width and line style last chosen for the tool.
 - **Drawing bar.** A selected drawing shows a bar at the top of the chart:
   colour (and fill for boxes), transparent fill (boxes and volume profiles),
   width, line style, extend (trend lines), ray (horizontal lines), lock, hide,
@@ -245,10 +261,23 @@ Ichimoku cloud and the volume profile have the same colours in both themes.
 
 ![Mono theme, demo mode with made-up prices](docs/theme-mono.png)
 
-## Log scale
+## Price axis: auto, log and countdown
 
-The **log** button switches the price axis between linear and logarithmic.
-Everything is placed through the same scale, so nothing moves off its price:
+Three buttons sit in the corner under the price axis:
+
+- **A** (auto) fits the axis to the visible bars. Dragging the axis by hand turns it
+  off; click **A** or double-click the axis to turn it back on. A new symbol or
+  timeframe starts with it on.
+- **L** switches the axis between linear and logarithmic (remembered).
+- **The clock** shows the time left in the current bar under the last-price label
+  (remembered). Crypto and intraday bars close when the next one opens. Daily,
+  weekly and monthly stock and FX bars close at the end of the New York session:
+  20:00 for stocks (after-hours included, as in the bars), 17:00 for FX; a week on
+  Friday, a month on its last weekday (holidays are not known). Nothing shows once
+  that time has passed, e.g. at the weekend.
+
+In log mode everything is placed through the same scale, so nothing moves off its
+price:
 
 - Indicator values are computed from prices, never from logs, and are the same
   numbers in both modes.

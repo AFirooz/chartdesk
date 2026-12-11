@@ -105,3 +105,27 @@ def test_without_a_workspace_the_endpoints_say_so():
     c = client()
     assert c.get("/api/workspace").status_code == 503
     assert c.patch("/api/workspace", json={"entries": {}}).status_code == 503
+
+
+def test_user_file_sits_next_to_the_workspace(tmp_path):
+    c = client(tmp_path / "w.json")
+    assert c.get("/api/user").json() == {"version": 1, "entries": {}}
+    entries = {"chartdesk.user.indicatorDefaults": {"rsi": {"inputs": {"length": 9}}}}
+    assert c.patch("/api/user", json={"entries": entries}).status_code == 204
+    assert c.get("/api/user").json()["entries"] == entries
+    saved = json.loads((tmp_path / "user.json").read_text())
+    assert saved == {"version": 1, "entries": entries}
+    assert c.get("/api/workspace").json()["entries"] == {}  # kept apart
+
+
+def test_user_and_workspace_keys_stay_in_their_own_file(tmp_path):
+    c = client(tmp_path / "w.json")
+    assert c.patch("/api/user", json={"entries": {"chartdesk.notes": 1}}).status_code == 400
+    response = c.patch("/api/workspace", json={"entries": {"chartdesk.user.x": 1}})
+    assert response.status_code == 400
+
+
+def test_without_a_workspace_the_user_endpoints_say_so():
+    c = client()
+    assert c.get("/api/user").status_code == 503
+    assert c.patch("/api/user", json={"entries": {}}).status_code == 503
