@@ -541,7 +541,7 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
 | Extend | Trend lines extend left, right or both (ray and infinite line). Horizontal lines already span the chart; also allow a horizontal ray from its anchor time. |
 | Scale link | Each drawing chooses "follow chart" (default, TradingView's behaviour: straight on screen in either mode), "log" or "linear". A drawing linked to log is straight in log space, so in linear mode a trend line is drawn as a curve through the same anchors, and the reverse for one linked to linear. Extensions are computed in the linked space. |
 
-- **How to reach it:** selecting a drawing shows a small floating bar near it (colour, width, style, extend, lock, hide, settings, delete, as on TradingView); double-click opens the full settings dialog. New drawings take the last style used for that tool.
+- **How to reach it:** selecting a drawing shows a small floating bar near it (colour, width, style, extend, lock, hide, settings, delete, as on TradingView); its settings button (a gear) opens the full settings dialog. Double-click does nothing (owner, 2026-12-10; it used to open the dialog). New drawings take the last style used for that tool.
 - **Toolbar on the left, as on TradingView** (owner, 2026-12-09): the drawing tools stay in the vertical bar on the left edge, icons only. Below the tools, three actions for the current symbol's drawings:
   - **Hide all / show all:** one toggle. It hides every drawing without changing each drawing's own hidden setting, so "show all" brings back exactly what was visible before. The state is remembered.
   - **Delete all:** removes every drawing on the current symbol, after a confirmation that says how many. Locked drawings are kept; that is what the lock is for.
@@ -560,6 +560,7 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
   - Hide all is per symbol (owner, 2026-12-10; it was one switch for every symbol). Picking a drawing tool turns it off, so a new drawing is never invisible.
   - Delete all moved from the left toolbar to the top right of the drawing list, as a small button (owner, 2026-12-10), so it takes two clicks plus the confirmation. It only ever touched the current symbol's drawings.
   - Delete all asks in a dialog, Cancel focused.
+  - Volume profile option "Dates on the time axis" (owner, 2026-12-10), off by default, saved as `dates: true`: labels the first and last bar on the time axis in the crosshair label's muted grey (owner: blue was too loud). No vertical lines.
   - Code: `frontend/src/drawings/trend.ts` (path, extension, scale link), `move.ts`, `style.ts`; `frontend/src/ui/drawing-bar.ts`, `drawing-dialog.ts`, `drawing-list.ts`, `icons.ts` (own simple line icons, not TradingView's), `controls.ts`.
 
 ### F3. Symbol list panel, with per-symbol indicators

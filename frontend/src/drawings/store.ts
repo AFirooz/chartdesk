@@ -51,7 +51,8 @@ export type Drawing =
   | (Common & { kind: 'box'; a: Anchor; b: Anchor })
   // Fixed range volume profile: start <= time < end; valueArea is a share (0.7 = 70%).
   // Only the range and options are saved; the profile is recomputed on load.
-  | (Common & { kind: 'frvp'; start: number; end: number; rows: number; valueArea: number });
+  // `dates`: label the first and last bar on the time axis (off by default).
+  | (Common & { kind: 'frvp'; start: number; end: number; rows: number; valueArea: number; dates?: true });
 
 export type DrawingKind = Drawing['kind'];
 
@@ -107,6 +108,7 @@ function clean(item: Drawing): Drawing {
   const out: Record<string, unknown> = { ...rest };
   delete out.extend;
   delete out.time;
+  delete out.dates;
   const parsed = parseStyle(style);
   if (parsed) out.style = parsed;
   if (hidden === true) out.hidden = true;
@@ -115,6 +117,7 @@ function clean(item: Drawing): Drawing {
   if (item.kind === 'line' && EXTENDS.includes(item.extend as Extend) && item.extend !== 'none') {
     out.extend = item.extend;
   }
+  if (item.kind === 'frvp' && item.dates === true) out.dates = true;
   if (item.kind === 'hline') {
     if (Number.isFinite(item.time)) out.time = item.time;
     if (item.extend === 'right' && Number.isFinite(item.time)) out.extend = 'right';

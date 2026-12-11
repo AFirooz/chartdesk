@@ -19,7 +19,7 @@ const PATHS = {
   chevronLeft: '<path d="M11 4L6 9l5 5"/>',
   chevronRight: '<path d="M7 4l5 5-5 5"/>',
   settings:
-    '<circle cx="9" cy="9" r="2.3"/><path d="M9 1.8v2.4M9 13.8v2.4M1.8 9h2.4M13.8 9h2.4M3.9 3.9l1.7 1.7M12.4 12.4l1.7 1.7M3.9 14.1l1.7-1.7M12.4 5.6l1.7-1.7"/>',
+    '<path d="M14.3 7.3L16.1 7.4L16.1 10.6L14.3 10.7L14 11.5L15.1 12.9L12.9 15.1L11.5 14L10.7 14.3L10.6 16.1L7.4 16.1L7.3 14.3L6.5 14L5.1 15.1L2.9 12.9L4 11.5L3.7 10.7L1.9 10.6L1.9 7.4L3.7 7.3L4 6.5L2.9 5.1L5.1 2.9L6.5 4L7.3 3.7L7.4 1.9L10.6 1.9L10.7 3.7L11.5 4L12.9 2.9L15.1 5.1L14 6.5z"/><circle cx="9" cy="9" r="2.3"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;

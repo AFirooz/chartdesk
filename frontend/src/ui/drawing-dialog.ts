@@ -1,4 +1,4 @@
-// Full settings for one drawing, opened by double-click or the drawing bar's gear.
+// Full settings for one drawing, opened by the drawing bar's settings button.
 // Changes apply to the chart as they are made.
 
 import { LINE_STYLES } from '../indicators/common';
@@ -117,6 +117,10 @@ export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) 
         integerInput(Math.round(frvp.valueArea * 100), 1, 100, (percent) =>
           set({ ...(drawing as typeof frvp), valueArea: percent / 100 }),
         ),
+      ),
+      labelled(
+        'Dates on the time axis',
+        checkbox(!!frvp.dates, (on) => set({ ...(drawing as typeof frvp), dates: on || undefined })),
       ),
     );
   }

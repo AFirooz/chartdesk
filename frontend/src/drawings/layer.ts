@@ -1,5 +1,6 @@
 // Draws the drawings on the chart and handles the mouse and keyboard for them:
 // placing a new one, selecting, moving it whole or by a handle, Delete and Escape.
+// Settings open from the drawing bar's settings button only, not by double-click.
 //
 // One series primitive renders every drawing. Mouse events are taken in the capture
 // phase on the chart container, so the chart does not pan while a drawing is being
@@ -18,9 +19,10 @@ import {
   type SeriesType,
   type Time,
 } from 'lightweight-charts';
-import type { AssetClass, Bar } from '../api/client';
+import type { AssetClass, Bar, Timeframe } from '../api/client';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
+import { crosshairKind, formatCrosshair } from '../chart/time';
 import { textOn, theme } from '../theme';
 import { boxTool } from './box';
 import { ProfileCache, createFrvpTool } from './frvp';
@@ -60,14 +62,13 @@ export interface DrawingContext {
   symbol: string;
   bars: Bar[];
   step: Step; // moves by the chart's bars
+  timeframe: Timeframe;
   precision: number;
 }
 
 export class DrawingLayer implements ISeriesPrimitive<Time> {
   /** Called when the active tool changes (also back to 'select' after a drawing is placed). */
   onToolChange?: (tool: ToolName) => void;
-  /** Called when a drawing is double-clicked. */
-  onEdit?: (drawing: Drawing) => void;
   /** Called when the drawings, the selection or "hide all" change. */
   onChange?: () => void;
 
@@ -107,11 +108,6 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     };
     candles.attachPrimitive(this);
     container.addEventListener('mousedown', (event) => this.onMouseDown(event), true);
-    container.addEventListener('dblclick', (event) => {
-      if (this.isOverlay(event)) return;
-      const hit = this.drawingAt(this.position(event));
-      if (hit) this.onEdit?.(hit);
-    });
     window.addEventListener('mousemove', (event) => this.onMouseMove(event));
     window.addEventListener('mouseup', () => this.onMouseUp());
     window.addEventListener('keydown', (event) => this.onKeyDown(event));
@@ -258,6 +254,30 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
           backColor: () => color,
         },
       ];
+    });
+  }
+
+  /** Date labels on the time axis for volume profiles that ask for them: first and last bar. */
+  timeAxisViews(): readonly ISeriesPrimitiveAxisView[] {
+    const context = this.context;
+    if (!context) return [];
+    const view = this.view();
+    const kind = crosshairKind(context.timeframe);
+    return this.drawings.flatMap((drawing) => {
+      if (drawing.kind !== 'frvp' || !drawing.dates || !this.isVisible(drawing)) return [];
+      return [drawing.start, context.step.add(drawing.end, -1)].flatMap((time) => {
+        const x = view.x(time);
+        if (x === null) return [];
+        return [
+          {
+            coordinate: () => x,
+            text: () => formatCrosshair(time, kind),
+            // Quiet, like the crosshair's own date label.
+            textColor: () => theme().chart.text,
+            backColor: () => theme().chart.crosshairLabel,
+          },
+        ];
+      });
     });
   }
 

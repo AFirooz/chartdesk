@@ -234,4 +234,11 @@ describe('parseDrawings', () => {
     expect(parseDrawings([...good, ...bad])).toEqual(good);
     expect(parseDrawings('nope')).toEqual([]);
   });
+
+  it('keeps a volume profile\'s date labels only when turned on', () => {
+    const profile = { id: '1', kind: 'frvp', start: 100, end: 200, rows: 32, valueArea: 0.7 };
+    expect(parseDrawings([{ ...profile, dates: true }])).toEqual([{ ...profile, dates: true }]);
+    expect(parseDrawings([{ ...profile, dates: 'yes' }])).toEqual([profile]);
+    expect(parseDrawings([{ ...profile, dates: false }])).toEqual([profile]);
+  });
 });

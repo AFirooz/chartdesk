@@ -95,7 +95,7 @@ press-and-drag.
 - **Drawing bar.** A selected drawing shows a bar at the top of the chart:
   colour (and fill for boxes), width, line style, extend (trend lines), scale
   link (trend lines), ray (horizontal lines), lock, hide, settings and delete.
-  Double-click a drawing for the full settings.
+  Its settings button (the gear) opens the full settings; double-click does not.
 - **Lock.** A locked drawing can be selected and its settings changed, but it
   cannot be moved, resized or deleted, not even by "delete all".
 - **Hide.** A hidden drawing is not drawn and cannot be clicked. The drawing list
@@ -142,9 +142,10 @@ a histogram of volume by price for that range:
   "tick volume" for FX, where real volume does not exist.
 
 Drag either edge to change the range, or the histogram to move the whole range;
-the profile reloads a moment after you stop. Double-click the histogram to change
-the number of rows (default 32) or the value area (default 70%). A chart can
-hold several profiles.
+the profile reloads a moment after you stop. Select it and click the gear to
+change the number of rows (default 32) or the value area (default 70%), or to
+turn on **Dates on the time axis**, which labels its first and last bar on the
+time axis (off by default). A chart can hold several profiles.
 
 The backend builds the profile from the finest bars that cover the range in at
 most 5,000 bars, trying 1m, 5m, 15m, 1h and 1d, and spreads each bar's volume

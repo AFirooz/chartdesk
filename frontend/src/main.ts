@@ -127,7 +127,6 @@ const drawbar = new Drawbar(drawbarElement, {
 });
 drawbarElement.after(drawingList.element);
 drawings.onToolChange = (tool) => drawbar.setTool(tool);
-drawings.onEdit = editDrawing;
 drawings.onChange = () => {
   drawingBar.show(drawings.current());
   drawingList.render();
@@ -150,7 +149,7 @@ chart.onData = ({ assetClass, bars, timeframe, instrument }) => {
   const step = stepOf(timeframe);
   const precision = instrument.price_precision;
   indicators.setData(bars, step, precision);
-  drawings.setContext({ assetClass, symbol: instrument.symbol, bars, step, precision });
+  drawings.setContext({ assetClass, symbol: instrument.symbol, bars, step, timeframe, precision });
 };
 chart.onLive = (mode, detail) => toolbar.setLive(mode, detail);
 chart.api.subscribeCrosshairMove((param) => legend.setValues(indicators.valuesAt(param)));
