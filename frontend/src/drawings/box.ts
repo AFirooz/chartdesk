@@ -2,7 +2,7 @@
 
 import { HIT_DISTANCE, place, type Pixel, type Tool, type View } from './geometry';
 import type { Drawing } from './store';
-import { applyStroke, crisp, resolveStyle, rgba } from './style';
+import { applyStroke, crisp, isFillClear, resolveStyle, rgba } from './style';
 
 type Box = Extract<Drawing, { kind: 'box' }>;
 
@@ -38,16 +38,28 @@ export const boxTool: Tool<Box> = {
       b: { time: to.time, price: box.b.price },
     };
   },
+  // Inside counts only while the fill shows; a transparent box is picked by its edge,
+  // so clicks inside reach whatever is under it.
   hit: (box, view, at) => {
     const placed = corners(box, view);
     if (!placed) return false;
     const [a, b] = placed;
-    return (
-      at.x >= Math.min(a.x, b.x) - HIT_DISTANCE &&
-      at.x <= Math.max(a.x, b.x) + HIT_DISTANCE &&
-      at.y >= Math.min(a.y, b.y) - HIT_DISTANCE &&
-      at.y <= Math.max(a.y, b.y) + HIT_DISTANCE
-    );
+    const left = Math.min(a.x, b.x);
+    const right = Math.max(a.x, b.x);
+    const top = Math.min(a.y, b.y);
+    const bottom = Math.max(a.y, b.y);
+    const near =
+      at.x >= left - HIT_DISTANCE &&
+      at.x <= right + HIT_DISTANCE &&
+      at.y >= top - HIT_DISTANCE &&
+      at.y <= bottom + HIT_DISTANCE;
+    if (!near || !isFillClear(box)) return near;
+    const inside =
+      at.x > left + HIT_DISTANCE &&
+      at.x < right - HIT_DISTANCE &&
+      at.y > top + HIT_DISTANCE &&
+      at.y < bottom - HIT_DISTANCE;
+    return !inside;
   },
   draw: (context, box, view) => {
     const placed = corners(box, view);

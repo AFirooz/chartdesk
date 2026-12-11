@@ -24,6 +24,10 @@ export interface DrawingStyle {
   fillOpacity?: number; // boxes: 0 to 1
 }
 
+/** Volume profile fills that can be made fully transparent (PLAN.md F8). */
+export const PROFILE_FILLS = ['box', 'outside', 'valueArea'] as const;
+export type ProfileFill = (typeof PROFILE_FILLS)[number];
+
 /** Trend lines: past which end the line continues. Horizontal lines: 'right' is a ray. */
 export const EXTENDS = ['none', 'left', 'right', 'both'] as const;
 export type Extend = (typeof EXTENDS)[number];
@@ -43,7 +47,16 @@ export type Drawing =
   // Fixed range volume profile: start <= time < end; valueArea is a share (0.7 = 70%).
   // Only the range and options are saved; the profile is recomputed on load.
   // `dates`: label the first and last bar on the time axis (off by default).
-  | (Common & { kind: 'frvp'; start: number; end: number; rows: number; valueArea: number; dates?: true });
+  | (Common & {
+      kind: 'frvp';
+      start: number;
+      end: number;
+      rows: number;
+      valueArea: number;
+      dates?: true;
+      /** Fills drawn fully transparent; the edges, levels and POC stay. */
+      clear?: ProfileFill[];
+    });
 
 export type DrawingKind = Drawing['kind'];
 
@@ -101,6 +114,7 @@ function clean(item: Drawing): Drawing {
   delete out.extend;
   delete out.time;
   delete out.dates;
+  delete out.clear;
   const parsed = parseStyle(style);
   if (parsed) out.style = parsed;
   if (hidden === true) out.hidden = true;
@@ -109,6 +123,10 @@ function clean(item: Drawing): Drawing {
     out.extend = item.extend;
   }
   if (item.kind === 'frvp' && item.dates === true) out.dates = true;
+  if (item.kind === 'frvp' && Array.isArray(item.clear)) {
+    const clear = PROFILE_FILLS.filter((fill) => item.clear!.includes(fill));
+    if (clear.length > 0) out.clear = clear;
+  }
   if (item.kind === 'hline') {
     if (Number.isFinite(item.time)) out.time = item.time;
     if (item.extend === 'right' && Number.isFinite(item.time)) out.extend = 'right';

@@ -113,8 +113,9 @@ press-and-drag.
   whole, or a handle to reshape it. Delete or Backspace removes it; Escape
   cancels a drawing in progress.
 - **Drawing bar.** A selected drawing shows a bar at the top of the chart:
-  colour (and fill for boxes), width, line style, extend (trend lines), scale
-  link (trend lines), ray (horizontal lines), lock, hide, settings and delete.
+  colour (and fill for boxes), transparent fill (boxes and volume profiles),
+  width, line style, extend (trend lines), ray (horizontal lines), lock, hide,
+  settings and delete.
   Its settings button (the gear) opens the full settings; double-click does not.
 - **Lock.** A locked drawing can be selected and its settings changed, but it
   cannot be moved, resized or deleted, not even by "delete all".
@@ -126,6 +127,11 @@ press-and-drag.
 - **Delete all** is at the top right of the drawing list, so it is never one click
   away. It deletes the current symbol's drawings after a confirmation, keeping
   locked ones; other symbols' drawings are not touched.
+- **Transparent fills.** The bar's slashed-square button makes a box's fill, or
+  a volume profile's box and rows, fully transparent; the edges, levels and POC
+  stay. In the settings a profile's box, rows outside the value area and value
+  area rows can each be transparent on their own. A transparent box (or a
+  profile with all rows transparent) is selected by its edge, not its inside.
 - **Extend.** A trend line can continue past its left end, its right end, or
   both. A horizontal line can be a ray to the right from where it was placed.
 - **Log scale.** Every drawing follows the chart: a trend line is straight on
@@ -136,7 +142,9 @@ press-and-drag.
   for its tool.
 - **Colours.** A new drawing is cyan in Dark and white in Mono, and keeps its
   colour when you switch theme.
-- Drawings are saved in the browser per asset class and symbol, as times and
+- **Pointer.** Over the chart the mouse pointer is a small cross; the axes,
+  toolbars and panel keep the normal one.
+- Drawings are saved per asset class and symbol, as times and
   prices, so they stay put through zoom, scroll, timeframe changes and the log
   scale. On a coarser timeframe an anchor sits on the bar that contains its time.
 - The price scale fits the candles, not the drawings, so a drawing can run off

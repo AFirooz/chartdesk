@@ -1,7 +1,7 @@
 // Small line icons drawn for this app, 18 x 18, in the current text colour.
 
 const PATHS = {
-  select: '<path d="M5 2.5v12l3.2-3 2.3 5 2-.9-2.3-5H14z"/>',
+  select: '<path d="M9 2v5.5M9 10.5V16M2 9h5.5M10.5 9H16"/>', // a cross, like the pointer on the chart
   line: '<path d="M4 14L14 4"/><circle cx="3.5" cy="14.5" r="1.5"/><circle cx="14.5" cy="3.5" r="1.5"/>',
   hline: '<path d="M1.5 9h15"/><circle cx="9" cy="9" r="1.5"/>',
   ray: '<path d="M5 9h11.5"/><circle cx="3.5" cy="9" r="1.5"/>',
@@ -19,6 +19,7 @@ const PATHS = {
   chevronLeft: '<path d="M11 4L6 9l5 5"/>',
   chevronRight: '<path d="M7 4l5 5-5 5"/>',
   pencil: '<path d="M3 15l.8-3.2L12.5 3a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2L6.2 14.2z"/><path d="M11 4.5l2.5 2.5"/>',
+  transparent: '<rect x="3" y="3" width="12" height="12" rx="1"/><path d="M3.5 14.5l11-11"/>',
   expand: '<path d="M10.5 2.5h5v5M15.5 2.5l-5 5M7.5 15.5h-5v-5M2.5 15.5l5-5"/>',
   collapse: '<path d="M15.5 7.5h-5v-5M10.5 7.5l5-5M2.5 10.5h5v5M7.5 10.5l-5 5"/>',
   settings:

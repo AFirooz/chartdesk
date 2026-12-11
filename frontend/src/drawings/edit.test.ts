@@ -1,4 +1,4 @@
-// Editing drawings (PLAN.md F2): moving whole, extending, saved fields.
+// Editing drawings (PLAN.md F2, F8): moving whole, extending, saved fields, transparent fills.
 
 import { describe, expect, it } from 'vitest';
 import type { Bar } from '../api/client';
@@ -7,7 +7,16 @@ import { indexToTime, timeToIndex, type View } from './geometry';
 import { lineTool } from './line';
 import { moveDrawing, priceShift } from './move';
 import { parseDrawings, type Drawing } from './store';
-import { dashFor, resolveStyle, startStyle, withStyle } from './style';
+import {
+  dashFor,
+  isFillClear,
+  isProfileClear,
+  resolveStyle,
+  startStyle,
+  withFillClear,
+  withProfileClear,
+  withStyle,
+} from './style';
 import { textOn } from '../theme';
 import { trendPath } from './trend';
 
@@ -212,5 +221,35 @@ describe('label text', () => {
     expect(textOn('#00bcd4')).toBe('#ffffff'); // the Dark default keeps its white text
     expect(textOn('#2962ff')).toBe('#ffffff');
     expect(textOn('#000000')).toBe('#ffffff');
+  });
+});
+
+describe('transparent fills (F8)', () => {
+  const box: Drawing = { id: 'b', kind: 'box', a: { time: 1, price: 2 }, b: { time: 3, price: 4 } };
+  const profile = { id: 'p', kind: 'frvp', start: 1, end: 9, rows: 24, valueArea: 0.7 } as const;
+
+  it('makes a box fill transparent and brings it back at the default opacity', () => {
+    const clear = withFillClear(box, true);
+    expect(isFillClear(clear)).toBe(true);
+    expect(isFillClear(box)).toBe(false);
+    expect(resolveStyle(withFillClear(clear, false)).fillOpacity).toBe(0.12);
+  });
+
+  it('sets each profile fill on its own, in a fixed order', () => {
+    let next = withProfileClear({ ...profile }, 'valueArea', true);
+    next = withProfileClear(next, 'box', true);
+    expect(next.clear).toEqual(['box', 'valueArea']);
+    expect(isProfileClear(next)).toBe(false);
+    expect(isProfileClear(withProfileClear(next, 'outside', true))).toBe(true);
+    next = withProfileClear(withProfileClear(next, 'box', false), 'valueArea', false);
+    expect(next.clear).toBeUndefined();
+  });
+
+  it('keeps known profile fills on load and drops the rest', () => {
+    const saved = [{ ...profile, clear: ['outside', 'nope', 'box'] }, { ...profile, id: 'q', clear: [] }];
+    expect(parseDrawings(saved)).toEqual([
+      { ...profile, clear: ['box', 'outside'] },
+      { ...profile, id: 'q' },
+    ]);
   });
 });

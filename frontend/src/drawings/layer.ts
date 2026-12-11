@@ -289,7 +289,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       externalId: 'drawing',
       zOrder: 'top',
     });
-    if (this.tool !== 'select') return item('crosshair');
+    if (this.tool !== 'select') return item('var(--cross-cursor), crosshair'); // F9: the plot's own cross
     if (this.drag) return item('grabbing');
     if (this.handleAt(at) >= 0) return item('grab');
     const hit = this.drawingAt(at);

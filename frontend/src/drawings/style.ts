@@ -3,11 +3,18 @@
 // recolours it; DEFAULT_COLOR is only for drawings saved without one.
 
 import type { LineStyleName } from '../indicators/common';
-import type { Drawing, DrawingKind, DrawingStyle, LineWidth } from './store';
+import {
+  PROFILE_FILLS,
+  type Drawing,
+  type DrawingKind,
+  type DrawingStyle,
+  type LineWidth,
+  type ProfileFill,
+} from './store';
 
 export const DEFAULT_COLOR = '#00bcd4';
 const DEFAULT_WIDTH: Record<DrawingKind, LineWidth> = { line: 2, hline: 1, box: 1, frvp: 1 };
-const DEFAULT_FILL_OPACITY = 0.12;
+export const DEFAULT_FILL_OPACITY = 0.12;
 
 export interface ResolvedStyle {
   color: string;
@@ -64,6 +71,29 @@ export function startStyle(drawing: Drawing, last: DrawingStyle | undefined, col
   const { color: _color, fill: _fill, ...kept } = last ?? {};
   return { ...drawing, style: { ...kept, color } };
 }
+
+/** A box's fill is transparent at opacity 0 (PLAN.md F8). */
+export function isFillClear(drawing: Drawing): boolean {
+  return resolveStyle(drawing).fillOpacity === 0;
+}
+
+/** Make a box's fill transparent, or bring it back at the default opacity. */
+export function withFillClear<D extends Drawing>(drawing: D, clear: boolean): D {
+  return withStyle(drawing, { fillOpacity: clear ? 0 : DEFAULT_FILL_OPACITY });
+}
+
+type Profile = Extract<Drawing, { kind: 'frvp' }>;
+
+/** The profile with one fill made transparent or not. */
+export function withProfileClear(drawing: Profile, fill: ProfileFill, clear: boolean): Profile {
+  const rest = (drawing.clear ?? []).filter((each) => each !== fill);
+  const next = clear ? PROFILE_FILLS.filter((each) => each === fill || rest.includes(each)) : rest;
+  return { ...drawing, clear: next.length > 0 ? next : undefined };
+}
+
+/** Every fill of the profile transparent? */
+export const isProfileClear = (drawing: Profile): boolean =>
+  PROFILE_FILLS.every((fill) => drawing.clear?.includes(fill));
 
 /** The drawing with some style fields chosen. */
 export function withStyle<D extends Drawing>(drawing: D, patch: DrawingStyle): D {

@@ -5,8 +5,15 @@
 // picker stays open while its changes are applied.
 
 import { LINE_STYLES } from '../indicators/common';
-import { EXTENDS, LINE_WIDTHS, type Drawing } from '../drawings/store';
-import { LINE_STYLE_LABELS, resolveStyle, withStyle } from '../drawings/style';
+import {
+  LINE_STYLE_LABELS,
+  isFillClear,
+  isProfileClear,
+  resolveStyle,
+  withFillClear,
+  withStyle,
+} from '../drawings/style';
+import { EXTENDS, LINE_WIDTHS, PROFILE_FILLS, type Drawing } from '../drawings/store';
 import { colorInput, select, setSelected } from './controls';
 import { EXTEND_LABELS } from './drawing-dialog';
 import { iconButton, setIcon } from './icons';
@@ -62,7 +69,14 @@ export class DrawingBar {
         );
         fill.title = 'Fill colour';
         this.syncs.push((d) => (fill.value = resolveStyle(d).fill));
-        items.push(fill);
+        const clear = iconButton('transparent', '', () =>
+          update(withFillClear(this.current, !isFillClear(this.current))),
+        );
+        this.syncs.push((d) => {
+          clear.classList.toggle('active', isFillClear(d));
+          clear.title = isFillClear(d) ? 'Show the fill' : 'Transparent fill';
+        });
+        items.push(fill, clear);
       }
       const width = select(LINE_WIDTHS, resolveStyle(drawing).width,
         (value) => update(withStyle(this.current, { width: value })), (w) => `${w}px`);
@@ -83,6 +97,20 @@ export class DrawingBar {
       extend.title = 'Extend';
       this.syncs.push((d) => d.kind === 'line' && setSelected(extend, EXTENDS, d.extend ?? 'none'));
       items.push(extend);
+    }
+
+    if (drawing.kind === 'frvp') {
+      const clear = iconButton('transparent', '', () => {
+        const current = this.current;
+        if (current.kind !== 'frvp') return;
+        update({ ...current, clear: isProfileClear(current) ? undefined : [...PROFILE_FILLS] });
+      });
+      this.syncs.push((d) => {
+        const on = d.kind === 'frvp' && isProfileClear(d);
+        clear.classList.toggle('active', on);
+        clear.title = on ? 'Show the fills' : 'Transparent: box and rows (the levels stay)';
+      });
+      items.push(clear);
     }
 
     if (drawing.kind === 'hline') {

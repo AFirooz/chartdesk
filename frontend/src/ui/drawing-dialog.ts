@@ -2,8 +2,14 @@
 // Changes apply to the chart as they are made.
 
 import { LINE_STYLES } from '../indicators/common';
-import { EXTENDS, LINE_WIDTHS, type Drawing, type Extend } from '../drawings/store';
-import { LINE_STYLE_LABELS, resolveStyle, withStyle } from '../drawings/style';
+import { EXTENDS, LINE_WIDTHS, type Drawing, type Extend, type ProfileFill } from '../drawings/store';
+import {
+  DEFAULT_FILL_OPACITY,
+  LINE_STYLE_LABELS,
+  resolveStyle,
+  withProfileClear,
+  withStyle,
+} from '../drawings/style';
 import { checkbox, colorInput, integerInput, labelled, modal, section, select } from './controls';
 
 export const KIND_NAMES: Record<Drawing['kind'], string> = {
@@ -46,14 +52,21 @@ export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) 
       ),
     );
     if (drawing.kind === 'box') {
+      // Transparent is opacity 0; the box keeps the opacity it had to come back to.
+      let shown = style.fillOpacity > 0 ? style.fillOpacity : DEFAULT_FILL_OPACITY;
+      const opacity = integerInput(Math.round(style.fillOpacity * 100), 0, 100, (percent) => {
+        if (percent > 0) shown = percent / 100;
+        transparent.checked = percent === 0;
+        set(withStyle(drawing, { fillOpacity: percent / 100 }));
+      });
+      const transparent = checkbox(style.fillOpacity === 0, (on) => {
+        opacity.value = String(on ? 0 : Math.round(shown * 100));
+        set(withStyle(drawing, { fillOpacity: on ? 0 : shown }));
+      });
       part.append(
         labelled('Fill', colorInput(style.fill, (fill) => set(withStyle(drawing, { fill })))),
-        labelled(
-          'Fill opacity (%)',
-          integerInput(Math.round(style.fillOpacity * 100), 0, 100, (percent) =>
-            set(withStyle(drawing, { fillOpacity: percent / 100 })),
-          ),
-        ),
+        labelled('Fill opacity (%)', opacity),
+        labelled('Transparent fill', transparent),
       );
     }
     dialog.append(part);
@@ -98,6 +111,20 @@ export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) 
         'Value area (%)',
         integerInput(Math.round(frvp.valueArea * 100), 1, 100, (percent) =>
           set({ ...(drawing as typeof frvp), valueArea: percent / 100 }),
+        ),
+      ),
+      ...(
+        [
+          ['box', 'Transparent box'],
+          ['outside', 'Transparent rows outside the value area'],
+          ['valueArea', 'Transparent value area rows'],
+        ] as [ProfileFill, string][]
+      ).map(([fill, label]) =>
+        labelled(
+          label,
+          checkbox(!!frvp.clear?.includes(fill), (on) =>
+            set(withProfileClear(drawing as typeof frvp, fill, on)),
+          ),
         ),
       ),
       labelled(

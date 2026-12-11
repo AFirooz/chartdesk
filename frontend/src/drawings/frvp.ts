@@ -152,8 +152,10 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
       const box = placed(drawing, view);
       if (!box || at.y < box.top - HIT_DISTANCE || at.y > box.bottom + HIT_DISTANCE) return false;
       const nearEdge = (x: number): boolean => Math.abs(at.x - x) <= HIT_DISTANCE;
+      // With both kinds of rows transparent only the edges can be clicked.
+      const rowsShown = !(drawing.clear?.includes('outside') && drawing.clear.includes('valueArea'));
       const inHistogram =
-        at.x >= box.left && at.x <= box.left + histogramWidth(box.right - box.left);
+        rowsShown && at.x >= box.left && at.x <= box.left + histogramWidth(box.right - box.left);
       return nearEdge(box.left) || nearEdge(box.right) || inHistogram;
     },
     draw: (context, drawing, view) => {
@@ -164,8 +166,11 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
       const width = box.right - box.left;
       const colors = COLORS;
 
-      context.fillStyle = colors.box;
-      context.fillRect(box.left, box.top, width, box.bottom - box.top);
+      const clear = new Set(drawing.clear);
+      if (!clear.has('box')) {
+        context.fillStyle = colors.box;
+        context.fillRect(box.left, box.top, width, box.bottom - box.top);
+      }
       context.strokeStyle = colors.edge;
       context.lineWidth = 1;
       for (const x of [box.left, box.right]) {
@@ -205,6 +210,7 @@ export function createFrvpTool(profiles: ProfileCache): Tool<Frvp> {
         const height = Math.max(bottom - top - 1, 1);
         const inValueArea =
           row.price_low >= profile.val - hairline && row.price_high <= profile.vah + hairline;
+        if (clear.has(inValueArea ? 'valueArea' : 'outside')) continue;
         const up = row.up * scale;
         context.fillStyle = inValueArea ? colors.valueAreaUp : colors.up;
         context.fillRect(box.left, top, up, height);

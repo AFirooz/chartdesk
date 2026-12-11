@@ -503,7 +503,7 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 ## Owner's additions (2026-12-08)
 
-Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4 (done), F5 (done), then F8 and F9 (small, may be pulled forward when the owner asks). Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4 (done), F5 (done), F8 (done), F9 (done) (small, may be pulled forward when the owner asks). Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
 
 ### F1. Log scale: audit and make it correct
 
@@ -673,6 +673,10 @@ The owner (2026-12-10): allow the box inside, the highlights and the filling ins
 - Every fill can be made fully transparent: a box's fill and the volume profile's box and rows (value area and outside it).
 - One click: a "transparent" swatch in the colour picker of the floating bar and the settings dialog, next to the existing fill opacity (0 to 100% in the dialog today). The edge line stays.
 - **Done when:** a box and a volume profile can each be set transparent from the floating bar and the dialog, and it survives reload and a theme switch.
+- **As built (2026-12-10):** a native colour picker cannot hold a transparent swatch, so it is a toggle beside it.
+  - Box: transparent is `fillOpacity: 0`. The bar's slashed-square button toggles it (back to the default 12%); the dialog adds a "Transparent fill" checkbox tied to the opacity field, which brings back the opacity the box had. The tool's style memory keeps it, so the next box is transparent too, as with any opacity.
+  - Volume profile: `clear: ['box' | 'outside' | 'valueArea']`, saved only when set. The bar's button makes all three transparent or none; the dialog has a checkbox for each. Edges, VAH/VAL and the POC are always drawn.
+  - Click-through (owner, 2026-12-10): a transparent box is selected by its edge only, and a profile with both kinds of rows transparent by its two edges only; clicks inside reach the chart (pan) or a drawing under it.
 
 ### F9. Crosshair cursor
 
@@ -682,6 +686,7 @@ The owner (2026-12-10): inside the chart, hide the mouse pointer and show a smal
 - The drawing layer's hover cursors (move, resize) still win over a drawing or handle.
 - The full-chart crosshair lines stay as they are.
 - **Done when:** in both themes the pointer is the small cross over the plot and normal elsewhere.
+- **As built (2026-12-10):** a CSS cursor, an inline SVG 16 px cross with 2 px strokes in the theme's text colour and a faint dark halo (so it shows on Mono's white bars), hotspot at its centre. Per theme as `--cross-cursor` in `style.css`, applied to the chart element; the axes set their own pointer. The drawing layer uses the same cross while a drawing tool is active (it showed the system crosshair) and still sets move, grab and pointer over drawings and handles. The system crosshair is the fallback.
 
 ### Target look: the owner's TradingView layout
 

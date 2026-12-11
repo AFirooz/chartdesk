@@ -146,6 +146,12 @@ describe('tools', () => {
     ]);
     expect(boxTool.hit(box, view, { x: 50, y: 60 })).toBe(true); // inside
     expect(boxTool.hit(box, view, { x: 120, y: 60 })).toBe(false);
+    // Transparent: only the edge is clickable, not the inside.
+    const clear = { ...box, style: { fillOpacity: 0 } };
+    expect(boxTool.hit(clear, view, { x: 50, y: 60 })).toBe(false);
+    expect(boxTool.hit(clear, view, { x: 2, y: 60 })).toBe(true); // left edge
+    expect(boxTool.hit(clear, view, { x: 50, y: 41 })).toBe(true); // top edge
+    expect(boxTool.hit(clear, view, { x: 120, y: 60 })).toBe(false);
     const to = { time: 2 * HOUR, price: 70 };
     // Handle 2 is a's time with b's price.
     expect(boxTool.moveHandle(box, 2, to, STEP)).toMatchObject({
@@ -190,6 +196,11 @@ describe('volume profile tool', () => {
     // A 50 px range gets the 60 px minimum histogram, which reaches past its right edge.
     expect(tool.hit(frvp, view, { x: 74, y: 50 })).toBe(true);
     expect(tool.hit(frvp, view, { x: 80, y: 50 })).toBe(false);
+    // All rows transparent: only the edges are clickable.
+    const clear = { ...frvp, clear: ['outside' as const, 'valueArea' as const] };
+    expect(tool.hit(clear, view, { x: 25, y: 50 })).toBe(false);
+    expect(tool.hit(clear, view, { x: 16, y: 20 })).toBe(true);
+    expect(tool.hit({ ...frvp, clear: ['valueArea' as const] }, view, { x: 25, y: 50 })).toBe(true);
   });
 
   it('dragging an edge keeps at least one bar in the range', () => {
