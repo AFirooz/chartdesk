@@ -10,6 +10,7 @@ import {
   fetchVolumeProfile,
   type AssetClass,
   type Bar,
+  type Session,
   type VolumeProfile,
 } from '../api/client';
 import type { Step } from '../chart/step';
@@ -72,15 +73,15 @@ export class ProfileCache {
   private readonly entries = new Map<string, Entry>();
 
   constructor(
-    private readonly symbol: () => { assetClass: AssetClass; symbol: string } | undefined,
+    private readonly symbol: () => { assetClass: AssetClass; symbol: string; session: Session } | undefined,
     private readonly onLoad: () => void,
   ) {}
 
   get(drawing: Frvp): Entry | undefined {
     const target = this.symbol();
     if (!target) return undefined;
-    const { assetClass, symbol } = target;
-    const key = [assetClass, symbol, drawing.start, drawing.end, drawing.rows, drawing.valueArea]
+    const { assetClass, symbol, session } = target;
+    const key = [assetClass, symbol, session, drawing.start, drawing.end, drawing.rows, drawing.valueArea]
       .join('|');
     let entry = this.entries.get(drawing.id);
     if (entry?.key === key) return entry;
@@ -92,7 +93,7 @@ export class ProfileCache {
     current.timer = window.setTimeout(
       () => {
         fetchVolumeProfile(
-          assetClass, symbol, drawing.start, drawing.end, drawing.rows, drawing.valueArea,
+          assetClass, symbol, drawing.start, drawing.end, drawing.rows, drawing.valueArea, session,
         )
           .then((profile) => {
             current.profile = profile;

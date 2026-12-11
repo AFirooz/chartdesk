@@ -1,6 +1,6 @@
 // Live updates of the last bar: the backend's stream, or polling when it fails.
 
-import { fetchBars, openStream, type AssetClass, type Bar, type Timeframe } from '../api/client';
+import { fetchBars, openStream, type AssetClass, type Bar, type Session, type Timeframe } from '../api/client';
 import { stepOf } from './step';
 
 const POLL_MS = 5000;
@@ -44,6 +44,7 @@ export interface LiveTarget {
   assetClass: AssetClass;
   symbol: string;
   timeframe: Timeframe;
+  session: Session;
 }
 
 export class LiveFeed {
@@ -78,11 +79,12 @@ export class LiveFeed {
   }
 
   private connect(): void {
-    const { assetClass, symbol, timeframe } = this.target;
+    const { assetClass, symbol, timeframe, session } = this.target;
     this.closeStream = openStream(
       assetClass,
       symbol,
       timeframe,
+      session,
       (bar) => {
         if (this.stopped) return;
         window.clearInterval(this.pollTimer);
@@ -106,14 +108,14 @@ export class LiveFeed {
   }
 
   private async poll(): Promise<void> {
-    const { assetClass, symbol, timeframe } = this.target;
+    const { assetClass, symbol, timeframe, session } = this.target;
     const last = this.lastTime();
     // Enough bars to cover the time since the newest one, e.g. after the laptop slept.
     const behind =
       last === undefined ? 2 : Math.ceil(stepOf(timeframe).between(last, Date.now() / 1000)) + 2;
     const limit = Math.min(Math.max(behind, 2), MAX_BARS_PER_REQUEST);
     try {
-      const response = await fetchBars(assetClass, symbol, timeframe, undefined, limit);
+      const response = await fetchBars(assetClass, symbol, timeframe, undefined, limit, session);
       if (this.stopped) return;
       for (const bar of response.bars) {
         if (last === undefined || bar.time >= last) this.onBar(bar);

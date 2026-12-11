@@ -1,5 +1,6 @@
 """Live bars shared between clients: one upstream stream per (asset class, symbol,
-timeframe), opened by the first client and closed when the last one leaves."""
+timeframe, regular hours only or not), opened by the first client and closed when the
+last one leaves."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -8,7 +9,10 @@ from dataclasses import dataclass, field
 
 from backend.core.models import AssetClass, Bar, Timeframe
 from backend.core.provider import ProviderError, ProviderUnavailable
+from backend.services import session
 from backend.services.bars import BarsService
+
+_Key = tuple[AssetClass, str, Timeframe, bool]
 
 
 class Subscriber:
@@ -51,7 +55,7 @@ class _Feed:
 class StreamHub:
     def __init__(self, bars: BarsService):
         self._bars = bars
-        self._feeds: dict[tuple[AssetClass, str, Timeframe], _Feed] = {}
+        self._feeds: dict[_Key, _Feed] = {}
 
     def active(self) -> int:
         """Number of open upstream streams (for tests)."""
@@ -59,10 +63,12 @@ class StreamHub:
 
     @asynccontextmanager
     async def subscribe(
-        self, asset_class: AssetClass, symbol: str, timeframe: Timeframe
+        self, asset_class: AssetClass, symbol: str, timeframe: Timeframe, regular: bool = False
     ) -> AsyncIterator[Subscriber]:
         instrument = await self._bars.instrument(asset_class, symbol)  # UnknownSymbol early
-        key = (asset_class, instrument.symbol, timeframe)
+        # One feed for both when hiding extended hours changes nothing.
+        regular = regular and session.applies(instrument, timeframe)
+        key = (asset_class, instrument.symbol, timeframe, regular)
         feed = self._feeds.get(key)
         if feed is None:
             feed = self._feeds[key] = _Feed()
@@ -80,7 +86,7 @@ class StreamHub:
                 assert feed.task
                 feed.task.cancel()
 
-    async def _run(self, key: tuple[AssetClass, str, Timeframe], feed: _Feed) -> None:
+    async def _run(self, key: _Key, feed: _Feed) -> None:
         error: ProviderError
         try:
             async for bar in self._bars.stream(*key):

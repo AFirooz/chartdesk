@@ -68,6 +68,16 @@ def test_bars_shape_and_paging():
     assert older[-1]["time"] == oldest - 3600
 
 
+def test_bars_in_regular_hours_start_at_the_open():
+    params = {"asset_class": "equity", "symbol": "AAPL", "timeframe": "1h", "limit": 30}
+    regular = client().get("/api/bars", params={**params, "session": "regular"}).json()["bars"]
+    assert len(regular) == 30 and all(b["time"] % 3600 == 1800 for b in regular)  # :30
+    extended = client().get("/api/bars", params=params).json()["bars"]
+    assert all(b["time"] % 3600 == 0 for b in extended)
+    bad = client().get("/api/bars", params={**params, "session": "night"})
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "bad_request"
+
+
 def test_disabled_asset_class_is_not_configured():
     r = client(classes=(AssetClass.CRYPTO,)).get(
         "/api/bars", params={"asset_class": "equity", "symbol": "AAPL", "timeframe": "1d"}
@@ -201,6 +211,7 @@ def test_stream_builds_a_timeframe_the_provider_lacks():
         ("asset_class=crypto&symbol=BTC/USD&timeframe=2m", "bad_request"),
         ("asset_class=crypto&timeframe=1m", "bad_request"),
         ("asset_class=crypto&symbol=NOPE/USD&timeframe=1m", "unknown_symbol"),
+        ("asset_class=equity&symbol=AAPL&timeframe=1h&session=night", "bad_request"),
     ],
 )
 def test_stream_errors_are_sent_then_the_socket_closes(query, code):

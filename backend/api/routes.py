@@ -3,7 +3,7 @@
 import asyncio
 import contextlib
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import anyio
 from fastapi import (
@@ -34,6 +34,9 @@ from backend.services.volume_profile import profile_for_range
 from backend.services.workspace import WorkspaceError, WorkspaceStore, parse_entries
 
 router = APIRouter(prefix="/api")
+# "regular": intraday stock bars hold regular hours only (backend/services/session.py).
+# Other asset classes and daily or longer bars are the same either way.
+Session = Literal["extended", "regular"]
 SEND_INTERVAL = 0.25  # seconds; at most four messages a second per client, newest bar wins
 
 # error class -> (code, HTTP status). Anything else from a provider is an upstream error.
@@ -96,9 +99,10 @@ async def bars(
     timeframe: Timeframe,
     end: Annotated[int | None, Query(gt=0)] = None,
     limit: Annotated[int, Query(ge=1, le=5000)] = 1000,
+    session: Session = "extended",
 ) -> dict:
     instrument, found, has_more = await _bars(request).bars(
-        asset_class, symbol, timeframe, end, limit
+        asset_class, symbol, timeframe, end, limit, regular=session == "regular"
     )
     return {
         "instrument": instrument,
@@ -144,13 +148,15 @@ async def volume_profile(
     end: Annotated[int, Query(gt=0)],
     rows: Annotated[int, Query(ge=1, le=500)] = 24,
     value_area: Annotated[float, Query(gt=0, le=1)] = 0.70,
+    session: Session = "extended",
 ) -> dict:
     """Volume by price for start <= time < end. `value_area` is a share, 0.7 for 70%."""
     if end <= start:
         return _error("bad_request", "end: must be later than start", 400)
     return await profile_for_range(
-        _bars(request), asset_class, symbol, start, end, rows, value_area
-    )
+        _bars(request), asset_class, symbol, start, end, rows, value_area,
+        regular=session == "regular",
+    )  # fmt: skip
 
 
 def _workspace(request: Request) -> WorkspaceStore | None:
@@ -241,6 +247,9 @@ async def stream(websocket: WebSocket) -> None:
         symbol = params["symbol"]
     except (KeyError, ValueError):
         return await fail("bad_request", "asset_class, symbol and timeframe are required.")
+    session = params.get("session", "extended")
+    if session not in ("extended", "regular"):
+        return await fail("bad_request", "session: must be extended or regular.")
 
     hub: StreamHub = websocket.app.state.streams
     failure: ProviderError | None = None
@@ -250,7 +259,8 @@ async def stream(websocket: WebSocket) -> None:
         async def send_bars() -> None:
             nonlocal failure
             try:
-                async with hub.subscribe(asset_class, symbol, timeframe) as subscriber:
+                regular = session == "regular"
+                async with hub.subscribe(asset_class, symbol, timeframe, regular) as subscriber:
                     while True:
                         for bar in await subscriber.next():
                             await websocket.send_json({"type": "bar", "bar": bar.model_dump()})

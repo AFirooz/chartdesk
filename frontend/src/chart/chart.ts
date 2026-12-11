@@ -19,7 +19,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { fetchBars, type AssetClass, type Bar, type Instrument, type Timeframe } from '../api/client';
+import { fetchBars, type AssetClass, type Bar, type Instrument, type Session, type Timeframe } from '../api/client';
 import type { Theme } from '../theme';
 import { fitWithoutSpikes } from './autoscale';
 import { LiveFeed, mergeBar, type LiveMode } from './live';
@@ -69,6 +69,7 @@ export interface ChartData {
   assetClass: AssetClass;
   bars: Bar[];
   timeframe: Timeframe;
+  session: Session;
   instrument: Instrument;
 }
 
@@ -100,7 +101,7 @@ export class Chart {
   private lastPrice?: IPriceLine;
   // Bumped on every show(); responses from an earlier symbol or timeframe are dropped.
   private generation = 0;
-  private current?: { assetClass: AssetClass; symbol: string; timeframe: Timeframe };
+  private current?: { assetClass: AssetClass; symbol: string; timeframe: Timeframe; session: Session };
 
   constructor(container: HTMLElement, theme: Theme) {
     this.theme = theme;
@@ -136,9 +137,9 @@ export class Chart {
     this.countdown = new CountdownLabel(() => {
       const bar = this.bars.at(-1);
       if (!bar || !this.current) return undefined;
-      const { assetClass, timeframe } = this.current;
+      const { assetClass, timeframe, session } = this.current;
       const color = bar.close >= bar.open ? this.theme.lastUp : this.theme.lastDown;
-      return { price: bar.close, close: closeTime(assetClass, timeframe, bar.time), color };
+      return { price: bar.close, close: closeTime(assetClass, timeframe, bar.time, session), color };
     });
     this.series = this.addPriceSeries();
     this.api.timeScale().subscribeVisibleLogicalRangeChange((range) => {
@@ -151,13 +152,21 @@ export class Chart {
     });
   }
 
-  /** Load and display a symbol. Rejects with ApiError; the previous chart stays on failure. */
-  async show(assetClass: AssetClass, symbol: string, timeframe: Timeframe): Promise<Instrument> {
+  /**
+   * Load and display a symbol. `session`: regular hours only, or with extended hours
+   * (stocks). Rejects with ApiError; the previous chart stays on failure.
+   */
+  async show(
+    assetClass: AssetClass,
+    symbol: string,
+    timeframe: Timeframe,
+    session: Session,
+  ): Promise<Instrument> {
     const generation = ++this.generation;
-    const response = await fetchBars(assetClass, symbol, timeframe, undefined, this.minBars);
+    const response = await fetchBars(assetClass, symbol, timeframe, undefined, this.minBars, session);
     if (generation !== this.generation) return response.instrument;
 
-    this.current = { assetClass, symbol: response.instrument.symbol, timeframe };
+    this.current = { assetClass, symbol: response.instrument.symbol, timeframe, session };
     this.bars = response.bars;
     this.hasMore = response.has_more;
     this.crosshair = crosshairKind(timeframe);
@@ -329,6 +338,7 @@ export class Chart {
         assetClass: this.current.assetClass,
         bars: this.bars,
         timeframe: this.current.timeframe,
+        session: this.current.session,
         instrument: this.instrument,
       });
     }
@@ -338,11 +348,11 @@ export class Chart {
     const oldest = this.bars[0];
     if (!this.current || !oldest || !this.hasMore || this.loadingOlder) return;
     const generation = this.generation;
-    const { assetClass, symbol, timeframe } = this.current;
+    const { assetClass, symbol, timeframe, session } = this.current;
     this.loadingOlder = true;
     let loaded = false;
     try {
-      const response = await fetchBars(assetClass, symbol, timeframe, oldest.time);
+      const response = await fetchBars(assetClass, symbol, timeframe, oldest.time, undefined, session);
       if (generation !== this.generation) return;
       this.hasMore = response.has_more && response.bars.length > 0;
       if (response.bars.length > 0) {

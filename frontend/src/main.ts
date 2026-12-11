@@ -50,6 +50,7 @@ interface View {
   timeframes: Record<string, ChartTimeframe>; // last timeframe per symbol, by symbolKey
   logScale: boolean;
   countdown: boolean; // the time left in the current bar, under the last price
+  extendedHours: boolean; // stocks: pre-market and after-hours bars too, not only 09:30-16:00
 }
 
 const symbolKey = (assetClass: AssetClass, symbol: string): string => `${assetClass}:${symbol}`;
@@ -67,6 +68,7 @@ function loadView(): View {
     timeframes: {},
     logScale: false,
     countdown: false,
+    extendedHours: false,
   };
   const saved = load(STORAGE_KEY);
   const view: View = { ...fallback, ...(typeof saved === 'object' ? saved : {}) };
@@ -74,6 +76,7 @@ function loadView(): View {
   view.timeframe = validTimeframe(view.timeframe) ?? fallback.timeframe;
   view.logScale = view.logScale === true;
   view.countdown = view.countdown === true;
+  view.extendedHours = view.extendedHours === true;
   const timeframes: Record<string, ChartTimeframe> = {};
   for (const [key, value] of Object.entries(view.timeframes ?? {})) {
     const timeframe = validTimeframe(value);
@@ -157,11 +160,11 @@ async function deleteAllDrawings(): Promise<void> {
   if (await confirmDialog(message, 'Delete')) drawings.removeAll();
 }
 
-chart.onData = ({ assetClass, bars, timeframe, instrument }) => {
+chart.onData = ({ assetClass, bars, timeframe, session, instrument }) => {
   const step = stepOf(timeframe);
   const precision = instrument.price_precision;
   indicators.setData(bars, step, precision);
-  drawings.setContext({ assetClass, symbol: instrument.symbol, bars, step, timeframe, precision });
+  drawings.setContext({ assetClass, symbol: instrument.symbol, bars, step, timeframe, session, precision });
 };
 chart.onLive = (mode, detail) => toolbar.setLive(mode, detail);
 chart.api.subscribeCrosshairMove((param) => {
@@ -259,6 +262,10 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
     view.timeframe = timeframe;
     void show();
   },
+  onExtendedHours: (on) => {
+    view.extendedHours = on;
+    void show();
+  },
   onTheme: (name) => applyTheme(name),
   onExportWorkspace: () => void exportToFile(),
   onImportWorkspace: importFromFile,
@@ -335,9 +342,11 @@ async function show(): Promise<void> {
   indicators.setSymbol(view.assetClass, symbol);
   toolbar.setAssetClass(view.assetClass);
   toolbar.setTimeframe(view.timeframe);
+  toolbar.setExtendedHours(view.extendedHours, view.assetClass === 'equity');
   status('Loading…');
   try {
-    const instrument = await chart.show(view.assetClass, symbol, view.timeframe);
+    const session = view.extendedHours ? 'extended' : 'regular';
+    const instrument = await chart.show(view.assetClass, symbol, view.timeframe, session);
     if (request !== latest) return;
     view.symbols[view.assetClass] = instrument.symbol;
     view.timeframes[symbolKey(view.assetClass, instrument.symbol)] = view.timeframe;

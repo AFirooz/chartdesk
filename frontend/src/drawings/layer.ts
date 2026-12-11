@@ -19,7 +19,7 @@ import {
   type SeriesType,
   type Time,
 } from 'lightweight-charts';
-import type { AssetClass, Bar, Timeframe } from '../api/client';
+import type { AssetClass, Bar, Session, Timeframe } from '../api/client';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
 import { crosshairKind, formatCrosshair } from '../chart/time';
@@ -64,6 +64,7 @@ export interface DrawingContext {
   bars: Bar[];
   step: Step; // moves by the chart's bars
   timeframe: Timeframe;
+  session: Session; // the volume profile counts the same trading hours as the bars
   precision: number;
 }
 

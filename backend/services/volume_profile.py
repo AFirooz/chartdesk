@@ -91,14 +91,16 @@ async def profile_for_range(
     end: int,
     rows: int = 24,
     value_area: float = 0.70,
+    regular: bool = False,
 ) -> dict:
-    """The profile for start <= time < end, with the timeframe that was used."""
+    """The profile for start <= time < end, with the timeframe that was used. With
+    `regular`, intraday stock bars count regular hours only."""
     instrument = await service.instrument(asset_class, symbol)
     fits = [tf for tf in CANDIDATES if (end - start) / tf.seconds <= MAX_BARS] or CANDIDATES[-1:]
     used, bars = fits[-1], []
     for timeframe in fits:
         try:
-            _, found = await service.range(asset_class, symbol, timeframe, start, end)
+            _, found = await service.range(asset_class, symbol, timeframe, start, end, regular)
         except ValueError:
             continue  # this provider cannot build the timeframe
         used, bars = timeframe, found

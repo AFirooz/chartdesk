@@ -273,7 +273,8 @@ Three buttons sit in the corner under the price axis:
   (remembered). Crypto and intraday bars close when the next one opens. Daily,
   weekly and monthly stock and FX bars close at the end of the New York session:
   20:00 for stocks (after-hours included, as in the bars), 17:00 for FX; a week on
-  Friday, a month on its last weekday (holidays are not known). Nothing shows once
+  Friday, a month on its last weekday (holidays are not known). With extended hours
+  hidden, an intraday stock bar closes at 16:00 at the latest. Nothing shows once
   that time has passed, e.g. at the weekend.
 
 In log mode everything is placed through the same scale, so nothing moves off its
@@ -289,6 +290,20 @@ price:
   the top.
 - The axis labels in log mode are uneven values (32,500 / 14,500 / 7,000). The
   chart library picks them; TradingView's are uneven too.
+
+## Extended hours (stocks)
+
+The **EXT** button on the right of the toolbar, after "Data: …" (stocks only,
+remembered), shows or hides pre-market and after-hours trading on intraday charts.
+It is off by default:
+
+- Off: bars hold 09:30-16:00 New York trading only, counted from the open. 1h bars
+  open at 09:30, 10:30 ... 15:30 (the last is a half hour); 4h bars at 09:30 and
+  13:30. Indicators, the live bar and the volume profile use those hours only.
+- On: every trade the provider has, on the usual bar edges (1h on the hour, 4h on
+  00:00, 04:00 ... UTC).
+- Daily, weekly and monthly bars are the same either way. Holidays and early
+  closes are not known; such a day simply has fewer bars.
 
 ## Live updates
 
@@ -419,10 +434,9 @@ Where a provider's real behaviour differs from PLAN.md, or limits what the app s
 - Daily bars are shown on their New York date. Today's daily candle is built
   from minute bars, so it includes pre-market and after-hours trades until the
   day is over; Alpaca's own daily bar counts those in volume only.
-- 4h bars are built from 1h bars on fixed UTC hours (00:00, 04:00 ...), not from
-  the session open. Weekly bars start on Monday.
-- Bars include pre-market and after-hours trading. There is no regular-hours
-  toggle yet.
+- With extended hours on, 4h bars are built from 1h bars on fixed UTC hours
+  (00:00, 04:00 ...); off (the default), 1h and 4h bars are built from 15m bars
+  from the 09:30 open. See "Extended hours". Weekly bars start on Monday.
 - The free plan allows 200 requests a minute. History goes back to January 2016.
 
 ### OANDA

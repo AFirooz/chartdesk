@@ -5,7 +5,9 @@
 // longer stock and FX bars are stamped 00:00 UTC on their date, so they close at the
 // session's end in New York instead: 20:00 for stocks (after-hours trading included,
 // as in the bars), 17:00 for FX (the FX day). A week closes on Friday, a month on its
-// last weekday (holidays are not known). Nothing shows once that time has passed.
+// last weekday (holidays are not known). With extended hours hidden, an intraday
+// stock bar also ends at 16:00 New York, the regular close (the last 1h bar of the day
+// is a half hour). Nothing shows once that time has passed.
 
 import type {
   ISeriesPrimitive,
@@ -15,11 +17,12 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts';
-import type { AssetClass, Timeframe } from '../api/client';
+import type { AssetClass, Session, Timeframe } from '../api/client';
 import { stepOf } from './step';
 
 const NEW_YORK = 'America/New_York';
 const SESSION_END: Partial<Record<AssetClass, number>> = { equity: 20, fx: 17 }; // New York hour
+const REGULAR_CLOSE = 16; // New York hour, stocks
 const DAY = 86_400;
 // The library's axis label height at the chart's 11 px font: the font plus 2.5/12 of it above and below.
 const LABEL_HEIGHT = 11 * (1 + 5 / 12);
@@ -59,9 +62,17 @@ function lastWeekday(date: number): number {
 }
 
 /** When the bar that opens at `time` closes, in UTC seconds. */
-export function closeTime(assetClass: AssetClass, timeframe: Timeframe, time: number): number {
+export function closeTime(
+  assetClass: AssetClass,
+  timeframe: Timeframe,
+  time: number,
+  session: Session = 'extended',
+): number {
   const hour = SESSION_END[assetClass];
   const long = timeframe === '1d' || timeframe === '1w' || timeframe === '1mo';
+  if (!long && assetClass === 'equity' && session === 'regular') {
+    return Math.min(stepOf(timeframe).add(time, 1), newYorkTime(time - (time % DAY), REGULAR_CLOSE));
+  }
   if (hour === undefined || !long) return stepOf(timeframe).add(time, 1);
   if (timeframe === '1d') return newYorkTime(time, hour);
   if (timeframe === '1w') return newYorkTime(time + 4 * DAY, hour); // Monday's bar ends on Friday

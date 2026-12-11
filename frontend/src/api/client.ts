@@ -32,6 +32,13 @@ export interface Instrument {
   session: 'exchange' | '24x5' | '24x7';
 }
 
+/**
+ * Which stock trading the bars hold: "regular" is 09:30-16:00 New York only, with
+ * intraday bars counted from the open (backend/services/session.py); "extended" adds
+ * pre-market and after-hours. Daily and longer bars and other asset classes are the same.
+ */
+export type Session = 'regular' | 'extended';
+
 export interface Bar {
   time: number; // bar open, UTC epoch seconds
   open: number;
@@ -138,8 +145,9 @@ export function fetchBars(
   timeframe: Timeframe,
   end?: number,
   limit?: number,
+  session: Session = 'extended',
 ): Promise<BarsResponse> {
-  return get('bars', { asset_class: assetClass, symbol, timeframe, end, limit });
+  return get('bars', { asset_class: assetClass, symbol, timeframe, end, limit, session });
 }
 
 /** One quote per item, in the same order. */
@@ -160,6 +168,7 @@ export function fetchVolumeProfile(
   end: number,
   rows: number,
   valueArea: number,
+  session: Session = 'extended',
 ): Promise<VolumeProfile> {
   return get('volume-profile', {
     asset_class: assetClass,
@@ -168,6 +177,7 @@ export function fetchVolumeProfile(
     end,
     rows,
     value_area: valueArea,
+    session,
   });
 }
 
@@ -183,10 +193,11 @@ export function openStream(
   assetClass: AssetClass,
   symbol: string,
   timeframe: Timeframe,
+  session: Session,
   onBar: (bar: Bar) => void,
   onEnd: (error: ApiError) => void,
 ): () => void {
-  const query = new URLSearchParams({ asset_class: assetClass, symbol, timeframe });
+  const query = new URLSearchParams({ asset_class: assetClass, symbol, timeframe, session });
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
   const socket = new WebSocket(`${scheme}://${location.host}/api/stream?${query}`);
   let ended = false;

@@ -29,6 +29,14 @@ describe('closeTime', () => {
     expect(closeTime('equity', '1mo', utc(2026, 5, 1))).toBe(utc(2026, 5, 30, 0)); // May 31 is a Sunday
   });
 
+  it('ends an intraday stock bar at the regular close when extended hours are hidden', () => {
+    expect(closeTime('equity', '1h', utc(2026, 7, 15, 19) + 1800, 'regular')).toBe(utc(2026, 7, 15, 20));
+    expect(closeTime('equity', '4h', utc(2026, 1, 15, 18) + 1800, 'regular')).toBe(utc(2026, 1, 15, 21));
+    expect(closeTime('equity', '1h', utc(2026, 7, 15, 14) + 1800, 'regular')).toBe(utc(2026, 7, 15, 15) + 1800);
+    expect(closeTime('equity', '1h', utc(2026, 7, 15, 19) + 1800)).toBe(utc(2026, 7, 15, 20) + 1800);
+    expect(closeTime('crypto', '1h', utc(2026, 7, 15, 19), 'regular')).toBe(utc(2026, 7, 15, 20));
+  });
+
   it('converts New York wall-clock times', () => {
     expect(newYorkTime(utc(2026, 11, 1), 1)).toBe(utc(2026, 11, 1, 5)); // after the clocks go back
   });

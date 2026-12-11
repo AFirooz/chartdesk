@@ -2,7 +2,8 @@
 
 Providers answer "bars between start and end" on their native timeframes. This module
 turns that into "the last `limit` bars before `end`" on any timeframe, across market
-closures, and remembers closed bars so scrolling and reloading are cheap.
+closures, and remembers closed bars so scrolling and reloading are cheap. With
+`regular=True`, intraday stock bars hold regular hours only (session.py).
 """
 
 import asyncio
@@ -15,6 +16,7 @@ from datetime import UTC, datetime
 from backend.core.models import AssetClass, Bar, Instrument, Timeframe
 from backend.core.provider import DataProvider, UnknownSymbol
 from backend.core.registry import Registry
+from backend.services import session
 
 WEEK_ANCHOR = 345600  # Monday 1970-01-05 00:00 UTC; weekly bars start on Mondays
 GIVE_UP_SECONDS = 7 * 86400  # this much empty history in a row means there is nothing older
@@ -22,6 +24,9 @@ MAX_WINDOWS = 40
 # Base bars asked for in one window. Monthly and weekly bars would otherwise reach
 # back decades, and a provider pays for every empty page before a market existed.
 MAX_BASE_BARS = 5000
+# Regular hours are 6.5 of 24 hours on 5 of 7 days: a window that long holds about
+# as many regular-hours bars as asked for.
+REGULAR_SPAN = 5
 BRIDGE_BARS = 5000  # a request this close below the cached run extends it instead of bypassing it
 
 
@@ -44,11 +49,14 @@ def bucket_end(t: int, timeframe: Timeframe) -> int:
     return start + timeframe.seconds
 
 
-def aggregate(bars: list[Bar], timeframe: Timeframe) -> list[Bar]:
-    """Combine ascending fine bars into `timeframe` bars. A partial bucket yields a partial bar."""
+def aggregate(
+    bars: list[Bar], timeframe: Timeframe, bucket: Callable[[int], int] | None = None
+) -> list[Bar]:
+    """Combine ascending fine bars into `timeframe` bars, or into the buckets `bucket` gives
+    (a bar's open time from a fine bar's). A partial bucket yields a partial bar."""
     out: list[Bar] = []
     for bar in bars:
-        start = bucket_start(bar.time, timeframe)
+        start = bucket(bar.time) if bucket else bucket_start(bar.time, timeframe)
         if out and out[-1].time == start:
             last = out[-1]
             last.high = max(last.high, bar.high)
@@ -74,6 +82,47 @@ def base_timeframe(provider: DataProvider, timeframe: Timeframe) -> Timeframe:
     if not finer:
         raise ValueError(f"{provider.name} cannot build {timeframe.value} bars.")
     return max(finer, key=lambda tf: tf.seconds)
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """How `timeframe` bars are made: from which native bars, bucketed how."""
+
+    timeframe: Timeframe
+    base: Timeframe
+    regular: bool  # regular hours only, bucketed from the open
+
+    @property
+    def align(self) -> Timeframe:
+        """Request windows start on these bucket edges, so no window splits a bar.
+        Midnight UTC is never inside regular hours."""
+        return Timeframe.D1 if self.regular else self.timeframe
+
+    def build(self, raw: list[Bar]) -> list[Bar]:
+        tf = self.timeframe
+        if self.regular:
+            inside = [b for b in raw if session.regular(b.time)]
+            return aggregate(inside, tf, lambda t: session.bucket(t, tf))
+        return raw if self.base is tf else aggregate(raw, tf)
+
+    def bucket(self, t: int) -> int | None:
+        """Open time of the bar that holds `t`; None outside regular hours when those apply."""
+        if not self.regular:
+            return bucket_start(t, self.timeframe)
+        return session.bucket(t, self.timeframe) if session.regular(t) else None
+
+    def bucket_end(self, start: int) -> int:
+        if self.regular:
+            return session.bucket_end(start, self.timeframe)
+        return bucket_end(start, self.timeframe)
+
+
+def plan(
+    provider: DataProvider, instrument: Instrument, timeframe: Timeframe, regular: bool
+) -> _Plan:
+    if regular and session.applies(instrument, timeframe):
+        return _Plan(timeframe, session.base(provider, timeframe), True)
+    return _Plan(timeframe, base_timeframe(provider, timeframe), False)
 
 
 @dataclass
@@ -122,24 +171,25 @@ class BarsService:
         timeframe: Timeframe,
         end: int | None = None,
         limit: int = 1000,
+        regular: bool = False,
     ) -> tuple[Instrument, list[Bar], bool]:
         """Up to `limit` bars with time < end, ascending, and whether older bars may exist."""
         provider = self._registry.get(asset_class)
         instrument = await self.instrument(asset_class, symbol)
-        base = base_timeframe(provider, timeframe)
+        how = plan(provider, instrument, timeframe, regular)
+        base = how.base
         now = int(self._clock())
         cursor = min(end, now + 1) if end is not None else now + 1
         max_span = MAX_BASE_BARS * base.seconds
-        span = min(limit * timeframe.seconds, max_span)
+        span = min(limit * timeframe.seconds * (REGULAR_SPAN if how.regular else 1), max_span)
         out: list[Bar] = []
         empty = 0
         has_more = True
         for _ in range(MAX_WINDOWS):
             # Aligned to a bucket so every aggregated bar but the newest is complete.
-            start = max(0, bucket_start(max(0, cursor - span), timeframe))
+            start = max(0, bucket_start(max(0, cursor - span), how.align))
             raw = await self._range(provider, instrument, base, start, cursor)
-            chunk = raw if base is timeframe else aggregate(raw, timeframe)
-            out = chunk + out
+            out = how.build(raw) + out
             if len(out) >= limit:
                 break
             if raw:
@@ -156,43 +206,49 @@ class BarsService:
         return instrument, out[-limit:], has_more
 
     async def range(
-        self, asset_class: AssetClass, symbol: str, timeframe: Timeframe, start: int, end: int
+        self,
+        asset_class: AssetClass,
+        symbol: str,
+        timeframe: Timeframe,
+        start: int,
+        end: int,
+        regular: bool = False,
     ) -> tuple[Instrument, list[Bar]]:
         """Every bar with start <= time < end. Raises ValueError if the provider cannot
         build the timeframe."""
         provider = self._registry.get(asset_class)
         instrument = await self.instrument(asset_class, symbol)
-        base = base_timeframe(provider, timeframe)
-        found = await self._range(provider, instrument, base, start, end)
-        return instrument, found if base is timeframe else aggregate(found, timeframe)
+        how = plan(provider, instrument, timeframe, regular)
+        found = await self._range(provider, instrument, how.base, start, end)
+        return instrument, how.build(found)
 
     async def stream(
-        self, asset_class: AssetClass, symbol: str, timeframe: Timeframe
+        self, asset_class: AssetClass, symbol: str, timeframe: Timeframe, regular: bool = False
     ) -> AsyncIterator[Bar]:
         """The current bar each time it changes. A timeframe the provider lacks is built from
-        its base timeframe's stream plus the closed base bars already in the bucket."""
+        its base timeframe's stream plus the closed base bars already in the bucket. Outside
+        regular hours, when only those count, nothing comes until the next open."""
         provider = self._registry.get(asset_class)
         instrument = await self.instrument(asset_class, symbol)
-        base = base_timeframe(provider, timeframe)
-        if base is timeframe:
+        how = plan(provider, instrument, timeframe, regular)
+        base = how.base
+        if base is timeframe and not how.regular:
             async for bar in provider.stream_bars(instrument, timeframe):
                 yield bar
             return
-        bucket = bucket_start(int(self._clock()), timeframe)
-        parts = {
-            b.time: b
-            for b in await self._range(
-                provider, instrument, base, bucket, bucket_end(bucket, timeframe)
-            )
-        }
+        bucket = how.bucket(int(self._clock()))
+        parts: dict[int, Bar] = {}
+        if bucket is not None:
+            closed = await self._range(provider, instrument, base, bucket, how.bucket_end(bucket))
+            parts = {b.time: b for b in closed}
         async for bar in provider.stream_bars(instrument, base):
-            start = bucket_start(bar.time, timeframe)
-            if start < bucket:
+            start = how.bucket(bar.time)
+            if start is None or (bucket is not None and start < bucket):
                 continue
-            if start > bucket:
+            if bucket is None or start > bucket:
                 bucket, parts = start, {}
             parts[bar.time] = bar
-            (combined,) = aggregate([parts[t] for t in sorted(parts)], timeframe)
+            (combined,) = how.build([parts[t] for t in sorted(parts)])
             yield combined
 
     async def has_bars_before(

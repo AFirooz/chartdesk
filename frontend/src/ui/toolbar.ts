@@ -26,6 +26,8 @@ export interface ToolbarHandlers {
   onAssetClass(assetClass: AssetClass): void;
   onInstrument(instrument: Instrument): void;
   onTimeframe(timeframe: ChartTimeframe): void;
+  /** Stocks: show pre-market and after-hours bars too. */
+  onExtendedHours(on: boolean): void;
   onTheme(name: ThemeName): void;
   onExportWorkspace(): void;
   onImportWorkspace(): void;
@@ -36,6 +38,7 @@ export class Toolbar {
   private readonly search: SymbolSearch;
   private readonly name = document.createElement('span');
   private readonly timeframeButtons = new Map<ChartTimeframe, HTMLButtonElement>();
+  private readonly extendedButton = document.createElement('button');
   private readonly source = document.createElement('span');
   private readonly live = document.createElement('span');
   private readonly themeSelect = document.createElement('select');
@@ -68,6 +71,16 @@ export class Toolbar {
       this.timeframeButtons.set(timeframe, button);
       timeframes.append(button);
     }
+
+    // Stocks only; hidden for other asset classes, where every hour is a trading hour.
+    this.extendedButton.textContent = 'EXT';
+    this.extendedButton.className = 'extended-hours';
+    this.extendedButton.title =
+      'Extended hours: show pre-market and after-hours bars on intraday stock charts. ' +
+      'Off: 09:30-16:00 New York only, and indicators use those bars only.';
+    this.extendedButton.addEventListener('click', () => {
+      handlers.onExtendedHours(!this.extendedButton.classList.contains('active'));
+    });
 
     this.themeSelect.title = 'Theme';
     for (const item of themes) {
@@ -110,6 +123,7 @@ export class Toolbar {
       spacer,
       this.live,
       this.source,
+      this.extendedButton, // with the data source: which trading hours the data holds
       workspace,
       this.themeSelect,
     );
@@ -150,6 +164,11 @@ export class Toolbar {
         : mode === 'live'
           ? 'The last bar updates as trades happen.'
           : '';
+  }
+
+  setExtendedHours(on: boolean, shown: boolean): void {
+    this.extendedButton.classList.toggle('active', on);
+    this.extendedButton.hidden = !shown;
   }
 
   setTimeframe(timeframe: ChartTimeframe): void {

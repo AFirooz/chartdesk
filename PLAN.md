@@ -513,7 +513,7 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 ## Owner's additions (2026-12-08)
 
-Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4 (done), F5 (done), F8 (done), F9 (done), F10 (done), F11 (done), then F12 and F13 (2026-12-11). Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4 (done), F5 (done), F8 (done), F9 (done), F10 (done), F11 (done), then F12 and F13 (2026-12-11), then F14. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
 
 ### F1. Log scale: audit and make it correct
 
@@ -783,6 +783,11 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
 - **Asked:** "Save as default" in each indicator's and drawing's settings; per user, in a JSON file that will later also hold saved layouts.
 - **As built (2026-12-11):** a second backend file, `data/user.json` beside the workspace file (`/api/user`, GET and PATCH, keys under `chartdesk.user.`; the workspace refuses those keys and the user file every other). `storage.ts` sends each key to its file; workspace export and import leave user keys out. `defaults.ts` keeps `chartdesk.user.indicatorDefaults` (type → inputs and line choices; `createInstance` starts from it, checked by `restore`) and `chartdesk.user.drawingDefaults` (kind → style and options: line and hline style and extend, box style, profile rows, value area, clear and dates; never anchors, lock, hide or show-on). Dialog footers: Reset (to the saved default, else built-in), Save as default, Forget default (while one is saved). Without a saved default a new drawing keeps the old rule (theme colour, the tool's last width and line style).
 
+### F14. Extended hours on or off for stocks (owner, 2026-12-11)
+
+- **Asked:** a toggle to show or hide pre-market and after-hours candles; hidden by default; indicators computed on regular-hours bars only; daily and longer bars unchanged.
+- **As built (2026-12-11):** an EXT button on the right of the toolbar, after the data source, shown for stocks only; saved in the view as `extendedHours` (default off). `/api/bars`, `/api/stream` and `/api/volume-profile` take `session=regular|extended` (default `extended`). With `regular`, intraday stock bars (`session.applies`: instrument session "exchange", timeframe under a day) are built in `backend/services/session.py` and `bars.py`'s `_Plan`: base bars that divide half an hour (15m for 1h and 4h on Alpaca), only 09:30-16:00 New York, bucketed from the open (1h: 09:30 ... 15:30, the last a half hour; 4h: 09:30 and 13:30). Request windows start at 00:00 UTC, never inside regular hours. The cache still holds the native bars, so both modes share it. The live bar skips trades outside regular hours; before the open nothing comes until 09:30. The stream hub opens one feed for both modes when the mode changes nothing. The countdown ends an intraday stock bar at 16:00 New York when regular. The volume profile counts the same hours as the bars. No holiday or early-close calendar: such a day just has fewer bars.
+
 ### Later, not planned yet
 
 Do not build these; they are here so F10 and F11 do not close the door on them.
@@ -790,7 +795,6 @@ Do not build these; they are here so F10 and F11 do not close the door on them.
 - **Strategies and backtesting** (owner, 2026-12-10: wanted later, details open). The idea so far: a strategy is a script in F10's format that also calls `buy()` and `sell()`, run bar by bar by our own small engine (positions, fees, stops, a trades list, an equity curve). `indicatorts`' backtest was looked at and is too basic (one gain number per strategy).
 - **Pine Script:** skipped (owner, 2026-12-10). If it comes back: PineTS, or plain TypeScript or Python.
 - **Saved layouts** (owner, 2026-12-11: to think about). They go in `data/user.json` (F13).
-- **Regular-hours toggle for stocks** (owner, 2026-12-11: to think about). Bars include pre-market and after-hours trading now, and stay that way.
 - **Skipped (owner, 2026-12-11):** milestone 10 (crypto volume summed across exchanges) and the rest of "Target look" beyond F12.
 
 ### Target look: the owner's TradingView layout
@@ -876,11 +880,11 @@ Nothing below blocks milestones 0 to 5 except the first item.
 
 - [ ] Create an empty public GitHub repo and give the agent its name and push access
 - [ ] Choose a licence for the project's own code (default: MIT)
-- [ ] Create a free Alpaca account and put the key ID and secret in `.env` (needed for milestone 6)
-- [ ] Create an OANDA demo account and put its API token in `.env` (needed for milestone 7)
-- [ ] Schwab: wait for the Trader API app to show "Ready for Use", then add the app key and secret to `.env` (needed for milestone 8)
-- [ ] FOREX.com: ask support for REST API access on a demo login and an AppKey (needed for milestone 9)
+- [x] Create a free Alpaca account and put the key ID and secret in `.env` (milestone 6, done)
+- [x] Create an OANDA demo account and put its API token in `.env` (milestone 7, done)
+- [x] ~~Schwab app key and secret~~: milestone 8 skipped (owner, 2026-12-10)
+- [x] ~~FOREX.com AppKey~~: milestone 9 skipped (owner, 2026-12-10)
 - [x] Indicator defaults: built-in ones stay as they are; the owner saves their own per indicator instead (F13, 2026-12-11)
-- [x] Extended-hours stock bars: shown, and kept (2026-12-11); a regular-hours toggle is under "Later"
+- [x] Extended-hours stock bars: kept, behind a toggle that hides them by default (F14, 2026-12-11)
 - [x] F1 screenshot: dropped (2026-12-11); F1 is done
 - [x] F5 storage: JSON files under `data/`, no database (confirmed 2026-12-11)
