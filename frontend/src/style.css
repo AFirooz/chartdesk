@@ -790,6 +790,23 @@ option:disabled {
   right: 0;
 }
 
+.menu li.filter {
+  position: sticky;
+  top: 0;
+  padding: 6px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  cursor: default;
+}
+
+.menu li.filter input {
+  flex: 1;
+}
+
+.menu li[hidden] {
+  display: none;
+}
+
 .menu ul li.action:first-child {
   border-top: none;
 }
@@ -807,6 +824,15 @@ option:disabled {
 .menu li:hover {
   background: var(--accent);
   color: var(--accent-text);
+}
+
+.menu li.filter:hover {
+  background: var(--panel);
+  color: inherit;
+}
+
+.menu ul:has(li.filter) {
+  width: 340px;
 }
 
 .search li b {

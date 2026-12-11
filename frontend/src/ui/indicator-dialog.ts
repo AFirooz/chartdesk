@@ -10,7 +10,7 @@ import {
   type LineSettings,
 } from '../indicators/common';
 import { createInstance, type Instance } from '../indicators/store';
-import { integerInput, labelled, modal, section, select } from './controls';
+import { integerInput, labelled, modal, numberInput, section, select } from './controls';
 
 export function openIndicatorSettings(
   initial: Instance,
@@ -82,6 +82,7 @@ function inputControl(
   onChange: (value: InputValue) => void,
 ): HTMLElement {
   if (def.kind === 'source') return select(SOURCES, value as (typeof SOURCES)[number], onChange);
+  if (def.kind === 'float') return numberInput(value as number, def.min, def.max, def.step, onChange);
   return integerInput(value as number, def.min, def.max, onChange);
 }
 

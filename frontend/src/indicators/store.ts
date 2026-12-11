@@ -17,11 +17,9 @@ import {
 } from './common';
 import type { AssetClass } from '../api/client';
 import { forget, load, save } from '../storage';
-import { ICHIMOKU } from './ichimoku';
-import { LSMA } from './lsma';
-import { SMMA } from './smma';
+import { SCRIPTS } from './scripts';
 
-export const DEFS: IndicatorDef[] = [LSMA, SMMA, ICHIMOKU];
+export const DEFS: IndicatorDef[] = SCRIPTS;
 const DEFAULT_KEY = 'chartdesk.indicators.default';
 /** Before F3 one set served every symbol; it becomes the default set. */
 const GLOBAL_KEY = 'chartdesk.indicators';
@@ -56,6 +54,9 @@ export function restore(raw: unknown): Instance | null {
     if (input.kind === 'int') {
       const ok = Number.isInteger(value) && (value as number) >= input.min;
       inputs[input.key] = ok ? Math.min(value as number, input.max) : input.default;
+    } else if (input.kind === 'float') {
+      const ok = typeof value === 'number' && Number.isFinite(value);
+      inputs[input.key] = ok ? Math.min(input.max, Math.max(input.min, value)) : input.default;
     } else {
       inputs[input.key] = SOURCES.includes(value as Source) ? (value as Source) : input.default;
     }

@@ -7,7 +7,7 @@ drag-to-draw fixed range volume profile.
 ![BTC/USD daily chart in demo mode, with made-up prices](docs/screenshot.png)
 
 **Status: milestone 7 of 10.** The chart, symbol search, seven timeframes (5m, 15m, 1h, 4h, D, W, M), the
-log scale, history scrolling, three indicators, three drawing tools, the fixed
+log scale, history scrolling, 35 indicators, three drawing tools, the fixed
 range volume profile and live updates work on Coinbase (crypto), Alpaca
 (stocks) and OANDA (FX) data. Schwab and FOREX.com are not built yet. The full plan is in [PLAN.md](PLAN.md).
 
@@ -35,11 +35,14 @@ The panel on the right holds your symbols, across asset classes, in your order.
 - **+** adds the symbol on the chart. To add another, open it from the toolbar's
   search first.
 - Click a row to open it. Drag a row to reorder; hover it for × to remove it.
+- Each row shows the last price and the change since the previous daily close
+  (Last, Chg, Chg%), refreshed every 5 seconds (stocks every 15, to stay inside
+  Alpaca's free-plan request limit) while the panel is open.
+- The flag at the left of a row marks it; click again to clear it.
 - Each symbol opens on the timeframe you last used on it, with its own drawings
   and indicators.
 - A symbol whose asset class has no data provider set up stays listed, greyed out.
 - The handle on the panel's left edge collapses it; open or closed is remembered.
-- No prices in the rows yet: that needs a quote for every listed symbol.
 - **Notes** under the list belong to the symbol on the chart: plain text, saved
   as you type, with the time of the last edit. A dot in a row means that symbol
   has notes. Clearing the text removes them. The expand button in the notes
@@ -66,7 +69,8 @@ the same workspace, and it survives restarts. `data/` is never committed.
 
 ## Indicators
 
-The **Indicators** button adds one to the chart; add the same one again for a
+The **Indicators** button adds one to the chart; type in the box at the top of
+the menu to filter it, Enter adds the first match. Add the same one again for a
 second instance. Each appears in the legend at the top-left of the chart, with
 its values under the crosshair. Hover a legend row for hide, settings and remove;
 double-clicking the name also opens settings. Settings apply as you change them
@@ -77,22 +81,38 @@ default set; **Indicators → Save as default** makes the current chart's set th
 default. Until you save one, the default is empty. Once you add, change or remove
 an indicator on a symbol, that symbol keeps its own set, even an empty one.
 
-| Indicator | Inputs | Defaults |
-| --- | --- | --- |
-| LSMA (least squares moving average) | Length, offset, source | 25, 0, close |
-| SMMA (smoothed moving average, Wilder's / RMA) | Length, source | 7, close |
-| Ichimoku Cloud | Conversion, base, span B, displacement | 9, 26, 52, 26 |
+The maths comes from the [`trading-signals`](https://github.com/bennycode/trading-signals)
+library (MIT, pinned to one version). Each indicator is a short script in
+`frontend/src/indicators/scripts/` that declares its inputs and lines and calls the
+library; there is no other definition to maintain. All of them draw on the price
+chart:
+
+- **Moving averages:** SMA, EMA, WMA, DEMA, TEMA, HMA, RMA, SMMA, LSMA, TRIMA,
+  ZLEMA, ALMA, T3, KAMA, FRAMA, VIDYA, McGinley Dynamic, Super Smoother,
+  Spencer's 15-point, VWMA, MAMA/FAMA, Hilbert trendline, dual moving average.
+- **Bands and channels:** Bollinger, Keltner, Donchian, acceleration bands.
+- **Stops and trend:** Supertrend, Parabolic SAR, volatility stop, Gann HiLo,
+  Chandelier exit, Chande Kroll stop, Williams Alligator, Ichimoku Cloud.
+
+Indicators that need their own pane (RSI, MACD and so on) come with the pane
+below the chart.
 
 Every line has its own colour, width (1 to 4 px), style (solid, dashed, dotted)
 and show/hide switch. Sources are open, high, low, close, hl2, hlc3 and ohlc4.
 Switching theme does not change them.
 
 - LSMA matches TradingView's `ta.linreg(source, length, offset)` and SMMA matches
-  `ta.rma`. Ichimoku draws the spans `displacement - 1` bars ahead and the
+  `ta.rma`; tests check both, and Ichimoku, against the app's own maths. Ichimoku draws the spans `displacement - 1` bars ahead and the
   lagging line `displacement - 1` bars back, as TradingView does.
-- SMMA is recursive, so it needs history before the visible bars to settle. The
-  chart loads 7 lengths of extra bars for it (1,400 for SMMA 200). On a symbol
-  with less history than that, early values differ from a chart that has more.
+- Recursive averages (EMA, SMMA, Supertrend and others) need history before the
+  visible bars to settle; the chart loads extra bars for them (7 lengths for
+  SMMA, 1,400 for SMMA 200). On a symbol with less history than that, early
+  values differ from a chart that has more. The library seeds EMA and RMA with
+  the first value, so their first bars can differ slightly from TradingView's.
+- Supertrend, Parabolic SAR, volatility stop and Gann HiLo draw a green line in
+  an up trend and a red one in a down trend, with a gap at each flip.
+- The Alligator's lines end on the last bar; TradingView draws them a few bars
+  ahead.
 - The Ichimoku cloud is projected past the last bar by stepping the timeframe,
   which ignores nights and weekends on stocks and FX. On M it steps by calendar
   month.

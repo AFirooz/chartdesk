@@ -62,6 +62,29 @@ export function integerInput(
   return element;
 }
 
+/** A decimal input, clamped to [min, max] when it changes. */
+export function numberInput(
+  value: number,
+  min: number,
+  max: number,
+  step: number,
+  onChange: (value: number) => void,
+): HTMLInputElement {
+  const element = document.createElement('input');
+  element.type = 'number';
+  element.min = String(min);
+  element.max = String(max);
+  element.step = String(step);
+  element.value = String(value);
+  element.addEventListener('change', () => {
+    const typed = Number(element.value);
+    const next = element.value !== '' && Number.isFinite(typed) ? Math.min(max, Math.max(min, typed)) : value;
+    element.value = String(next);
+    onChange(next);
+  });
+  return element;
+}
+
 export function colorInput(value: string, onChange: (value: string) => void): HTMLInputElement {
   const element = document.createElement('input');
   element.type = 'color';

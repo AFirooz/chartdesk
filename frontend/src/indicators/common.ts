@@ -9,7 +9,7 @@ export type Source = (typeof SOURCES)[number];
 
 export interface Point {
   time: number; // UTC epoch seconds
-  value: number;
+  value: number; // NaN: a gap in the line (never first or last)
 }
 
 export function sourceValue(bar: Bar, source: Source): number {
@@ -53,6 +53,15 @@ export type Inputs = Record<string, InputValue>;
 
 export type InputDef =
   | { key: string; label: string; kind: 'int'; default: number; min: number; max: number }
+  | {
+      key: string;
+      label: string;
+      kind: 'float';
+      default: number;
+      min: number;
+      max: number;
+      step: number;
+    }
   | { key: string; label: string; kind: 'source'; default: Source };
 
 export interface LineDef {

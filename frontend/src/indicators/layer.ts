@@ -223,7 +223,12 @@ export class IndicatorLayer {
       this.drawn.set(instance.id, drawn);
     }
 
-    drawn.output = def.compute(this.bars, instance.inputs, this.step);
+    try {
+      drawn.output = def.compute(this.bars, instance.inputs, this.step);
+    } catch (error) {
+      console.error(`${def.name}: could not compute`, error); // a library error: draw nothing
+      drawn.output = {};
+    }
     const precision = this.precision;
     for (const [key, series] of drawn.lines) {
       const settings = this.resolved.get(instance.id)![key]!;
@@ -242,10 +247,11 @@ export class IndicatorLayer {
         },
       });
       series.setData(
-        (drawn.output[key] ?? []).map((point) => ({
-          time: point.time as UTCTimestamp,
-          value: point.value,
-        })),
+        (drawn.output[key] ?? []).map((point) =>
+          Number.isNaN(point.value)
+            ? { time: point.time as UTCTimestamp } // a gap
+            : { time: point.time as UTCTimestamp, value: point.value },
+        ),
       );
     }
     if (drawn.cloud && def.cloud) {

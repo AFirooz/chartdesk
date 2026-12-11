@@ -114,13 +114,19 @@ export class Toolbar {
       this.search.element,
       timeframes,
       this.logButton,
-      menu('Indicators', indicators, handlers.onAddIndicator, [
-        {
-          label: 'Save as default',
-          title: "Show this chart's indicators on every symbol that has none of its own",
-          onPick: handlers.onSaveDefaultIndicators,
-        },
-      ]),
+      menu(
+        'Indicators',
+        indicators,
+        handlers.onAddIndicator,
+        [
+          {
+            label: 'Save as default',
+            title: "Show this chart's indicators on every symbol that has none of its own",
+            onPick: handlers.onSaveDefaultIndicators,
+          },
+        ],
+        'Filter indicators',
+      ),
       this.name,
       spacer,
       this.live,
@@ -189,11 +195,14 @@ interface MenuAction {
 }
 
 /** A button that opens a list, with actions after a line; picking an entry closes it. */
+/** `filter`: a box at the top with this placeholder; typing shows the items
+ * containing every typed word, Enter picks the first one shown. */
 function menu(
   label: string,
   items: MenuItem[],
   onPick: (value: string) => void,
   actions: MenuAction[] = [],
+  filter?: string,
 ): HTMLElement {
   const root = document.createElement('div');
   root.className = 'menu';
@@ -201,6 +210,32 @@ function menu(
   button.textContent = label;
   const list = document.createElement('ul');
   list.hidden = true;
+  const entries: [HTMLLIElement, MenuItem][] = [];
+  const box = document.createElement('input');
+  if (filter) {
+    box.type = 'search';
+    box.placeholder = filter;
+    box.spellcheck = false;
+    const holder = document.createElement('li');
+    holder.className = 'filter';
+    holder.append(box);
+    list.append(holder);
+    box.addEventListener('input', () => {
+      const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
+      for (const [entry, item] of entries) {
+        const text = item.label.toLowerCase();
+        entry.hidden = !words.every((word) => text.includes(word));
+      }
+    });
+    box.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') list.hidden = true;
+      if (event.key !== 'Enter') return;
+      const first = entries.find(([entry]) => !entry.hidden);
+      if (!first) return;
+      list.hidden = true;
+      onPick(first[1].value);
+    });
+  }
   for (const item of items) {
     const entry = document.createElement('li');
     entry.textContent = item.label;
@@ -208,6 +243,7 @@ function menu(
       list.hidden = true;
       onPick(item.value);
     });
+    entries.push([entry, item]);
     list.append(entry);
   }
   for (const action of actions) {
@@ -223,6 +259,11 @@ function menu(
   }
   button.addEventListener('click', () => {
     list.hidden = !list.hidden;
+    if (!list.hidden && filter) {
+      box.value = '';
+      for (const [entry] of entries) entry.hidden = false;
+      box.focus();
+    }
   });
   document.addEventListener('mousedown', (event) => {
     if (!root.contains(event.target as Node)) list.hidden = true;
