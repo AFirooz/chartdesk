@@ -267,7 +267,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       if (drawing.kind !== 'frvp' || !drawing.dates || !this.isVisible(drawing)) return [];
       return [drawing.start, context.step.add(drawing.end, -1)].flatMap((time) => {
         const x = view.x(time);
-        if (x === null) return [];
+        // Off-screen: no label (the axis would pin it to the edge).
+        if (x === null || x < 0 || x > view.width) return [];
         return [
           {
             coordinate: () => x,
