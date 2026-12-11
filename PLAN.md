@@ -467,7 +467,7 @@ The repo is public from the first commit, so secrets and market data must never 
 - Lightweight Charts is Apache 2.0 and requires attribution with a link to TradingView. Keep its `attributionLogo` option on, and add a `NOTICE` file with the attribution text from the library's README.
   - **Checked** (library README and typings, v5.3.0, 2026-12-09): the licence asks for the attribution notice from `NOTICE` plus a link to https://www.tradingview.com/ on a page available to users. The logo on the chart is one way to meet the link requirement; "if you already fulfill this requirement then you can disable this attribution logo". The owner would like the logo gone. When that is done, add a visible "Charts: TradingView Lightweight Charts™" link in the app (toolbar or an About line) in the same change, and keep `NOTICE`.
 - Do not use TradingView's Advanced Charts library. It is proprietary and not offered for personal projects.
-- Our own code: MIT, unless the owner chooses otherwise (see Open items).
+- Our own code: AGPL-3.0-only (owner, 2026-12-11), with a section 7(b) term in `NOTICE` requiring credit to the author. Dependencies keep their own licences; they must stay AGPL-compatible (MIT, BSD, Apache 2.0, MPL 2.0 are). No outside contributions are taken for now, so the owner stays the sole copyright holder; a contributor agreement would be needed before accepting any.
 - Add only dependencies with permissive licences (MIT, BSD, Apache 2.0).
 - Do not name the app or repo after TradingView, Schwab or any other provider.
 
@@ -884,7 +884,7 @@ Decide small things yourself, ask before anything that changes the shape of the 
 Nothing below blocks milestones 0 to 5 except the first item.
 
 - [ ] Create an empty public GitHub repo and give the agent its name and push access
-- [ ] Choose a licence for the project's own code (default: MIT)
+- [x] Choose a licence for the project's own code: AGPL-3.0-only with credit to the author (2026-12-11)
 - [x] Create a free Alpaca account and put the key ID and secret in `.env` (milestone 6, done)
 - [x] Create an OANDA demo account and put its API token in `.env` (milestone 7, done)
 - [x] ~~Schwab app key and secret~~: milestone 8 skipped (owner, 2026-12-10)

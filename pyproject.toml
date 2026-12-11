@@ -3,7 +3,7 @@ name = "chartdesk"
 version = "0.1.0"
 description = "Personal charting app: candlesticks, indicators, drawings and a fixed range volume profile on your own data."
 readme = "README.md"
-license = "MIT"
+license = "AGPL-3.0-only"
 requires-python = ">=3.12"
 dependencies = [
     "anyio>=4.16.0",

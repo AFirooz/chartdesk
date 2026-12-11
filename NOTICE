@@ -1,5 +1,21 @@
 chartdesk
-Copyright (c) 2026 The chartdesk authors. Licensed under the MIT License.
+Copyright (C) 2026 AFirooz
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3 only, as published
+by the Free Software Foundation (see LICENSE).
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. Use is entirely at your own risk. See the GNU Affero General
+Public License for more details.
+
+Additional term under section 7(b) of the licence: any copy, modified version or
+work based on this program must keep this notice and must credit the original
+author, AFirooz, in its legal notices and in any "About" or credits screen it
+shows.
+
+The author may release later versions under a different licence at any time.
 
 This product includes TradingView Lightweight Charts™, licensed under the
 Apache License, Version 2.0. Its attribution notice follows.

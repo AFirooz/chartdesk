@@ -495,6 +495,17 @@ here is financial advice. The app does not place orders and never will.
 
 ## Licence
 
-MIT; see [LICENSE](LICENSE). Charts are drawn with TradingView
+[GNU AGPL 3.0 only](LICENSE). You may use, change and share it, commercially or
+not. Anyone who shares a changed version, or runs one for others over a network,
+must publish its full source under the same licence. Every copy and every work
+based on it must keep [NOTICE](NOTICE) and credit the original author, AFirooz
+(an additional term under section 7(b) of the licence).
+
+The author may release later versions under a different licence at any time.
+You use this software entirely at your own risk: it comes as is, with no
+warranty, and the author is not liable for any loss or damage from using it
+(sections 15 and 16 of the licence).
+
+Charts are drawn with TradingView
 [Lightweight Charts™](https://github.com/tradingview/lightweight-charts)
 (Apache 2.0); see [NOTICE](NOTICE).
