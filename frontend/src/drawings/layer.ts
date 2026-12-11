@@ -394,6 +394,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (event.button !== 0 || this.isOverlay(event)) return;
     const at = this.position(event);
     if (!this.inPane(at)) return; // the axes keep their own behaviour
+    // A click on the chart leaves a text field (the notes, the search), which
+    // preventDefault below would not, so Delete then deletes the drawing.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.matches('input, textarea, select')) focused.blur();
 
     if (this.tool !== 'select') {
       event.stopPropagation();

@@ -1,10 +1,20 @@
 """REST endpoints and the live stream. Providers appear here only as a display label."""
 
 import contextlib
-from typing import Annotated
+import time
+from typing import Annotated, Any
 
 import anyio
-from fastapi import APIRouter, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Body,
+    FastAPI,
+    Query,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -19,6 +29,7 @@ from backend.core.provider import (
 from backend.services.bars import BarsService
 from backend.services.streams import StreamHub
 from backend.services.volume_profile import profile_for_range
+from backend.services.workspace import WorkspaceError, WorkspaceStore, parse_entries
 
 router = APIRouter(prefix="/api")
 SEND_INTERVAL = 0.25  # seconds; at most four messages a second per client, newest bar wins
@@ -45,6 +56,10 @@ def add_error_handlers(app: FastAPI) -> None:
     async def provider_error(_: Request, exc: ProviderError) -> JSONResponse:
         code, status = error_code(exc)
         return _error(code, str(exc), status)
+
+    @app.exception_handler(WorkspaceError)
+    async def workspace_error(_: Request, exc: WorkspaceError) -> JSONResponse:
+        return _error("workspace_error", str(exc), 400)
 
     @app.exception_handler(RequestValidationError)
     async def bad_request(_: Request, exc: RequestValidationError) -> JSONResponse:
@@ -106,6 +121,52 @@ async def volume_profile(
         return _error("bad_request", "end: must be later than start", 400)
     return await profile_for_range(
         _bars(request), asset_class, symbol, start, end, rows, value_area
+    )
+
+
+def _workspace(request: Request) -> WorkspaceStore | None:
+    return request.app.state.workspace
+
+
+_NO_WORKSPACE = ("not_configured", "No workspace file is set up.", 503)
+
+
+@router.get("/workspace")
+def get_workspace(request: Request) -> Any:
+    """The whole workspace, {"version", "entries"}. 503 without a file set up."""
+    store = _workspace(request)
+    return store.export() if store else _error(*_NO_WORKSPACE)
+
+
+@router.patch("/workspace", status_code=204, response_model=None)
+def patch_workspace(request: Request, entries: Annotated[dict[str, Any], Body(embed=True)]) -> Any:
+    """{"entries": {key: value}} sets those keys; a null value removes the key."""
+    store = _workspace(request)
+    if not store:
+        return _error(*_NO_WORKSPACE)
+    store.update(entries)
+    return Response(status_code=204)
+
+
+@router.put("/workspace", status_code=204, response_model=None)
+def put_workspace(request: Request, workspace: Annotated[dict[str, Any], Body()]) -> Any:
+    """Replaces everything with an exported file (import)."""
+    store = _workspace(request)
+    if not store:
+        return _error(*_NO_WORKSPACE)
+    store.replace(parse_entries(workspace))
+    return Response(status_code=204)
+
+
+@router.get("/workspace/export")
+def export_workspace(request: Request) -> Any:
+    """The whole workspace as a file to download."""
+    store = _workspace(request)
+    if not store:
+        return _error(*_NO_WORKSPACE)
+    name = f"chartdesk-workspace-{time.strftime('%Y-%m-%d')}.json"
+    return JSONResponse(
+        store.export(), headers={"Content-Disposition": f'attachment; filename="{name}"'}
     )
 
 

@@ -17,10 +17,9 @@ export class SymbolSearch {
   constructor(
     private readonly assetClass: () => AssetClass,
     private readonly onPick: (instrument: Instrument) => void,
-    placeholder = 'Symbol',
   ) {
     this.element.className = 'search';
-    this.input.placeholder = placeholder;
+    this.input.placeholder = 'Symbol';
     this.input.spellcheck = false;
     this.list.hidden = true;
     this.element.append(this.input, this.list);

@@ -1,5 +1,7 @@
 """App entry point: `uvicorn backend.main:app --host 127.0.0.1`."""
 
+import os
+import tomllib
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -9,14 +11,27 @@ from backend.core.registry import Registry
 from backend.core.settings import load_env
 from backend.services.bars import BarsService
 from backend.services.streams import StreamHub
+from backend.services.workspace import WorkspaceStore
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT / "config.toml"
 
 
-def create_app(registry: Registry) -> FastAPI:
+def workspace_path(config: Path) -> Path:
+    """`CHARTDESK_WORKSPACE`, else `[workspace] path` in config.toml, else
+    data/workspace.json; relative to the repo root."""
+    configured = os.environ.get("CHARTDESK_WORKSPACE")
+    if not configured and config.is_file():
+        configured = tomllib.loads(config.read_text()).get("workspace", {}).get("path")
+    return ROOT / (configured or "data/workspace.json")
+
+
+def create_app(registry: Registry, workspace: Path | None = None) -> FastAPI:
+    """Without a workspace path the workspace endpoints answer 503 and the frontend
+    keeps its state in the browser (tests, demos)."""
     app = FastAPI(title="chartdesk", docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.state.registry = registry
+    app.state.workspace = WorkspaceStore(workspace) if workspace else None
     app.state.bars = BarsService(registry)
     app.state.streams = StreamHub(app.state.bars)
     app.include_router(router)
@@ -25,4 +40,4 @@ def create_app(registry: Registry) -> FastAPI:
 
 
 load_env(ROOT / ".env")  # provider keys; .env is never committed
-app = create_app(Registry.from_config(CONFIG_PATH))
+app = create_app(Registry.from_config(CONFIG_PATH), workspace_path(CONFIG_PATH))

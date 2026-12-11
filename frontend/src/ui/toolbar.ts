@@ -1,5 +1,5 @@
 // The top toolbar: asset class, symbol search, timeframes, log toggle, data-source
-// label, theme.
+// label, workspace backup, theme.
 
 import {
   ASSET_CLASS_LABELS,
@@ -28,6 +28,8 @@ export interface ToolbarHandlers {
   onTimeframe(timeframe: ChartTimeframe): void;
   onLogScale(on: boolean): void;
   onTheme(name: ThemeName): void;
+  onExportWorkspace(): void;
+  onImportWorkspace(): void;
 }
 
 export class Toolbar {
@@ -46,6 +48,7 @@ export class Toolbar {
     handlers: ToolbarHandlers,
     indicators: MenuItem[],
     themes: MenuItem[],
+    savedWhere: string,
   ) {
     this.classSelect.title = 'Asset class';
     this.classSelect.addEventListener('change', () => {
@@ -86,6 +89,21 @@ export class Toolbar {
       this.themeSelect.blur(); // arrow keys go back to the chart
     });
 
+    const workspace = menu('Workspace', [], () => {}, [
+      {
+        label: 'Export…',
+        title: 'Download everything (symbol list, drawings, indicators, notes) as one file',
+        onPick: handlers.onExportWorkspace,
+      },
+      {
+        label: 'Import…',
+        title: 'Replace everything with an exported file',
+        onPick: handlers.onImportWorkspace,
+      },
+    ]);
+    workspace.classList.add('right');
+    workspace.title = savedWhere;
+
     const spacer = document.createElement('div');
     spacer.className = 'spacer';
     this.source.className = 'source';
@@ -107,6 +125,7 @@ export class Toolbar {
       spacer,
       this.live,
       this.source,
+      workspace,
       this.themeSelect,
     );
   }

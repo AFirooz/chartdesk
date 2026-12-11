@@ -16,7 +16,14 @@ import { DrawingLayer } from './drawings/layer';
 import type { Drawing } from './drawings/store';
 import { IndicatorLayer } from './indicators/layer';
 import { DEFS, defOf } from './indicators/store';
-import { load, save as store } from './storage';
+import {
+  checkWorkspaceFile,
+  exportWorkspace,
+  importWorkspace,
+  load,
+  save as store,
+  storageMode,
+} from './storage';
 import { THEMES, THEME_NAMES, applyPageTheme, setTheme, theme, type ThemeName } from './theme';
 import { Drawbar } from './ui/drawbar';
 import { confirmDialog } from './ui/controls';
@@ -165,6 +172,48 @@ async function saveDefaultIndicators(): Promise<void> {
   if (await confirmDialog(message, 'Save as default')) indicators.saveAsDefault();
 }
 
+/** Download everything as one JSON file. */
+async function exportToFile(): Promise<void> {
+  const file = await exportWorkspace();
+  const blob = new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `chartdesk-workspace-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+/** Pick an exported file, confirm, replace everything, reload. */
+function importFromFile(): void {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.addEventListener('change', async () => {
+    const chosen = input.files?.[0];
+    if (!chosen) return;
+    let file: unknown;
+    try {
+      file = JSON.parse(await chosen.text()) as unknown;
+      checkWorkspaceFile(file);
+    } catch (error) {
+      const message = error instanceof SyntaxError ? 'Not a JSON file.' : (error as Error).message;
+      flash(`${chosen.name}: ${message}`);
+      return;
+    }
+    const kept =
+      storageMode() === 'file' ? ' The current workspace file is kept as workspace.json.bak.' : '';
+    const message = `Replace your symbol list, drawings, indicators and notes with ${chosen.name}?${kept}`;
+    if (!(await confirmDialog(message, 'Import'))) return;
+    try {
+      await importWorkspace(file);
+      location.reload();
+    } catch (error) {
+      flash((error as Error).message);
+    }
+  });
+  input.click();
+}
+
 const toolbar = new Toolbar(document.getElementById('toolbar')!, {
   onAddIndicator: (type) => indicators.add(type),
   onSaveDefaultIndicators: () => void saveDefaultIndicators(),
@@ -180,9 +229,14 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
     applyScale();
   },
   onTheme: (name) => applyTheme(name),
+  onExportWorkspace: () => void exportToFile(),
+  onImportWorkspace: importFromFile,
 },
   DEFS.map((def) => ({ value: def.type, label: def.name })),
   THEME_NAMES.map((name) => ({ value: name, label: THEMES[name].label })),
+  storageMode() === 'file'
+    ? 'Saved in the workspace file on the backend (data/workspace.json by default)'
+    : 'Saved in this browser only: the backend has no workspace file',
 );
 toolbar.setTheme(theme().name);
 
@@ -209,6 +263,14 @@ function applyTheme(name: ThemeName): void {
   indicators.restyle();
   drawings.restyle();
   toolbar.setTheme(next.name);
+}
+
+/** An error that clears itself. */
+function flash(message: string): void {
+  status(message, true);
+  window.setTimeout(() => {
+    if (statusBox.textContent === message) status(null);
+  }, 6000);
 }
 
 function status(message: string | null, isError = false): void {

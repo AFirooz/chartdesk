@@ -32,17 +32,37 @@ Open <http://127.0.0.1:5173>. BTC/USD loads from Coinbase's public API.
 
 The panel on the right holds your symbols, across asset classes, in your order.
 
-- **+** adds the symbol on the chart; the search box under it adds any symbol
-  of the chosen asset class without opening it.
+- **+** adds the symbol on the chart. To add another, open it from the toolbar's
+  search first.
 - Click a row to open it. Drag a row to reorder; hover it for × to remove it.
 - Each symbol opens on the timeframe you last used on it, with its own drawings
   and indicators.
 - A symbol whose asset class has no data provider set up stays listed, greyed out.
 - The handle on the panel's left edge collapses it; open or closed is remembered.
 - No prices in the rows yet: that needs a quote for every listed symbol.
+- **Notes** under the list belong to the symbol on the chart: plain text, saved
+  as you type, with the time of the last edit. A dot in a row means that symbol
+  has notes. Clearing the text removes them. The expand button in the notes
+  header opens them full page; the same button or Esc puts them back.
+  Notes are Markdown: the eye button shows them formatted (headings, lists,
+  bold, links, code, tables), the pencil or a double-click goes back to editing.
 
-Everything is saved in the browser (`localStorage`), so it belongs to one browser
-and one address: <http://127.0.0.1:5173> and <http://localhost:5173> are separate.
+## Where your work is saved
+
+The symbol list, drawings, indicators, notes, timeframes and theme are saved by the
+backend in one file, `data/workspace.json` (change it under `[workspace]` in
+`config.toml`, or with `CHARTDESK_WORKSPACE`). Any browser that opens the app sees
+the same workspace, and it survives restarts. `data/` is never committed.
+
+- **Backup:** toolbar → **Workspace → Export…** downloads the whole file; **Import…**
+  replaces everything with one. Or copy `data/workspace.json` while the app is
+  stopped. Each save keeps the previous file as `data/workspace.json.bak`.
+- **First run:** the first time each browser opens the app, what it saved before
+  is added to the file; where both have the same item, the file's copy wins.
+- **Two tabs:** each change is saved per item; if two tabs change the same item, the
+  last save wins. Nothing is merged.
+- If the backend has no workspace file, the app saves in the browser only, as
+  before (hover **Workspace** to see which).
 
 ## Indicators
 

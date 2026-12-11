@@ -1,13 +1,20 @@
-// The right panel: the owner's symbol list. Add the current symbol or search for
-// one, remove, drag to reorder, click to load. Collapses to the handle on its left
-// edge; open or closed is remembered.
+// The right panel: the owner's symbol list. Add the current symbol with "+",
+// remove, drag to reorder, click to load. Below it, the current symbol's notes,
+// saved as you type, written in Markdown with a preview, which expand to fill the
+// page. Collapses to the handle on its
+// left edge; open or closed is remembered.
 
+import { ASSET_CLASS_LABELS, type AssetClass, type AssetClassInfo } from '../api/client';
 import {
-  ASSET_CLASS_LABELS,
-  type AssetClass,
-  type AssetClassInfo,
-  type Instrument,
-} from '../api/client';
+  editedLabel,
+  loadNotes,
+  loadNotesMode,
+  noteFor,
+  saveNotes,
+  saveNotesMode,
+  setNote,
+  type NotesMode,
+} from '../notes';
 import {
   addSymbol,
   loadList,
@@ -20,7 +27,7 @@ import {
   type ListedSymbol,
 } from '../watchlist';
 import { iconButton, setIcon } from './icons';
-import { SymbolSearch } from './search';
+import { renderMarkdown } from './markdown';
 
 export class SymbolPanel {
   private list = loadList();
@@ -28,9 +35,18 @@ export class SymbolPanel {
   private classes: AssetClassInfo[] = [];
   private readonly handle: HTMLButtonElement;
   private readonly addButton: HTMLButtonElement;
-  private readonly classSelect = document.createElement('select');
   private readonly rows = document.createElement('ul');
   private dragFrom = -1;
+  private notes = loadNotes();
+  private readonly notesTitle = document.createElement('span');
+  private readonly notesText = document.createElement('textarea');
+  private readonly notesEdited = document.createElement('p');
+  private readonly notesSection = document.createElement('section');
+  private readonly notesExpand: HTMLButtonElement;
+  private readonly notesDialog = document.createElement('dialog');
+  private readonly notesPreview = document.createElement('div');
+  private readonly notesModeButton: HTMLButtonElement;
+  private notesMode: NotesMode = loadNotesMode();
 
   constructor(
     private readonly root: HTMLElement,
@@ -47,20 +63,15 @@ export class SymbolPanel {
     const header = document.createElement('header');
     header.append(heading, this.addButton);
 
-    this.classSelect.title = 'Asset class to search';
-    const search = new SymbolSearch(
-      () => this.classSelect.value as AssetClass,
-      (instrument: Instrument) => this.add({ assetClass: instrument.asset_class, symbol: instrument.symbol }),
-      'Add symbol',
-    );
-    const adder = document.createElement('div');
-    adder.className = 'panel-add';
-    adder.append(this.classSelect, search.element);
-
     this.rows.className = 'symbol-list';
     const body = document.createElement('div');
     body.className = 'panel-body';
-    body.append(header, adder, this.rows);
+    this.notesExpand = iconButton('expand', 'Expand the notes', () => this.setNotesFull(!this.notesFull));
+    this.notesModeButton = iconButton('eye', '', () =>
+      this.setNotesMode(this.notesMode === 'edit' ? 'preview' : 'edit'),
+    );
+    this.buildNotes();
+    body.append(header, this.rows, this.notesSection);
     root.append(this.handle, body);
     this.setOpen(loadPanelOpen());
   }
@@ -71,22 +82,14 @@ export class SymbolPanel {
 
   setAssetClasses(classes: AssetClassInfo[]): void {
     this.classes = classes;
-    this.classSelect.replaceChildren(
-      ...classes.map((info) => {
-        const option = document.createElement('option');
-        option.value = info.asset_class;
-        option.textContent = ASSET_CLASS_LABELS[info.asset_class];
-        option.disabled = !info.enabled;
-        return option;
-      }),
-    );
     this.render();
   }
 
   /** The symbol on the chart: outlined in the list, and what "+" adds. */
   setCurrent(item: ListedSymbol): void {
+    const changed = !this.current || !sameSymbol(this.current, item);
     this.current = item;
-    this.classSelect.value = item.assetClass;
+    if (changed) this.showNote();
     this.render();
   }
 
@@ -95,6 +98,100 @@ export class SymbolPanel {
     setIcon(this.handle, open ? 'chevronRight' : 'chevronLeft');
     this.handle.title = open ? 'Hide the symbol list' : 'Show the symbol list';
     savePanelOpen(open);
+  }
+
+  private buildNotes(): void {
+    const heading = document.createElement('h4');
+    heading.textContent = 'Notes';
+    this.notesTitle.className = 'notes-symbol';
+    const header = document.createElement('header');
+    header.append(heading, this.notesTitle, this.notesModeButton, this.notesExpand);
+    this.notesText.spellcheck = false;
+    this.notesText.disabled = true;
+    this.notesText.addEventListener('input', () => this.editNote());
+    this.notesEdited.className = 'notes-edited';
+    this.notesSection.className = 'panel-notes';
+    this.notesPreview.className = 'notes-preview';
+    this.notesPreview.title = 'Double-click to edit';
+    this.notesPreview.addEventListener('dblclick', () => this.setNotesMode('edit'));
+    this.notesSection.append(header, this.notesText, this.notesPreview, this.notesEdited);
+    this.setNotesMode(this.notesMode, false);
+
+    // Full page: the same section moves into a dialog and back, so the text,
+    // cursor and scroll position carry over. Escape closes it too.
+    this.notesDialog.className = 'notes-full';
+    this.notesDialog.addEventListener('close', () => this.setNotesFull(false));
+    document.body.append(this.notesDialog);
+  }
+
+  private get notesFull(): boolean {
+    return this.notesDialog.open;
+  }
+
+  private setNotesFull(full: boolean): void {
+    if (full && !this.notesFull) {
+      this.notesDialog.append(this.notesSection);
+      this.notesDialog.showModal();
+    } else if (!full) {
+      if (this.notesFull) this.notesDialog.close(); // fires 'close' again; harmless
+      if (this.notesSection.parentElement === this.notesDialog) this.rows.after(this.notesSection);
+    }
+    setIcon(this.notesExpand, full ? 'collapse' : 'expand');
+    this.notesExpand.title = full ? 'Back to the panel (Esc)' : 'Expand the notes';
+    if (this.notesMode === 'edit' && !this.notesText.disabled) this.notesText.focus();
+  }
+
+  private setNotesMode(mode: NotesMode, focus = true): void {
+    // The preview takes the text box's height in the panel (it may have been
+    // resized); in the full page both fill the dialog.
+    if (mode === 'preview' && !this.notesText.hidden && this.notesText.offsetHeight > 0) {
+      this.notesPreview.style.height = `${this.notesText.offsetHeight}px`;
+    }
+    this.notesMode = mode;
+    saveNotesMode(mode);
+    this.notesText.hidden = mode !== 'edit';
+    this.notesPreview.hidden = mode !== 'preview';
+    setIcon(this.notesModeButton, mode === 'edit' ? 'eye' : 'pencil');
+    this.notesModeButton.title = mode === 'edit' ? 'Preview the Markdown' : 'Edit the notes';
+    if (mode === 'preview') this.renderPreview();
+    else if (focus && !this.notesText.disabled) this.notesText.focus();
+  }
+
+  private renderPreview(): void {
+    const text = this.notesText.value;
+    if (text.trim() === '') {
+      const empty = document.createElement('p');
+      empty.className = 'notes-empty';
+      empty.textContent = 'No notes. Double-click to write.';
+      this.notesPreview.replaceChildren(empty);
+    } else {
+      this.notesPreview.innerHTML = renderMarkdown(text); // sanitised
+    }
+  }
+
+  /** The current symbol's note into the text box. */
+  private showNote(): void {
+    const current = this.current;
+    if (!current) return;
+    const note = noteFor(this.notes, current);
+    this.notesTitle.textContent = current.symbol;
+    this.notesText.disabled = false;
+    this.notesText.placeholder = `Notes for ${current.symbol}`;
+    this.notesText.value = note?.text ?? '';
+    this.notesEdited.textContent = note ? editedLabel(note.edited) : '';
+    this.notesPreview.scrollTop = 0;
+    if (this.notesMode === 'preview') this.renderPreview();
+  }
+
+  private editNote(): void {
+    const current = this.current;
+    if (!current) return;
+    const had = !!noteFor(this.notes, current);
+    this.notes = setNote(this.notes, current, this.notesText.value, Date.now());
+    saveNotes(this.notes);
+    const note = noteFor(this.notes, current);
+    this.notesEdited.textContent = note ? editedLabel(note.edited) : '';
+    if (had !== !!note) this.render(); // the list's mark
   }
 
   private enabled(assetClass: AssetClass): boolean {
@@ -123,7 +220,7 @@ export class SymbolPanel {
 
     if (this.list.length === 0) {
       const empty = document.createElement('p');
-      empty.textContent = 'No symbols yet. Add this one with +, or search above.';
+      empty.textContent = 'No symbols yet. Add this one with +.';
       this.rows.replaceChildren(empty);
       return;
     }
@@ -151,7 +248,14 @@ export class SymbolPanel {
       this.setList(removeSymbol(this.list, item)),
     );
     remove.addEventListener('click', (event) => event.stopPropagation());
-    row.append(symbol, kind, remove);
+    row.append(symbol);
+    if (noteFor(this.notes, item)) {
+      const mark = document.createElement('span');
+      mark.className = 'note-mark';
+      mark.title = 'Has notes';
+      row.append(mark);
+    }
+    row.append(kind, remove);
 
     row.addEventListener('click', () => {
       if (enabled) this.onPick(item);

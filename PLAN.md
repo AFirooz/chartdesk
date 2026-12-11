@@ -305,7 +305,7 @@ Each is a pure function from bars to one or more arrays of `{time, value}`, draw
 
 - **Anchors are data coordinates,** never pixels, so drawings survive zoom, scroll, timeframe changes and the log toggle.
 - **Editing:** select by click, drag an anchor to adjust, Delete to remove, Escape to cancel a drawing in progress.
-- **Persistence:** browser `localStorage`, keyed by asset class and symbol. Indicator settings, the last symbol, timeframe and scale mode are saved the same way.
+- **Persistence:** browser `localStorage`, keyed by asset class and symbol. Indicator settings, the last symbol, timeframe and scale mode are saved the same way. (Since F5: the backend's workspace file, through `frontend/src/storage.ts`.)
 - **Build or reuse, decided 2026-12-07: built.** `lightweight-charts-drawing` 0.11.2 is MIT and declares `lightweight-charts ^5.0.0`, so it passes the brief's two tests. It was not used because the FRVP tool needs its own placing, selecting, dragging and saving code anyway, and one mechanism for all four tools is less code than two; the package is 2.9 MB unpacked for two shapes; it has gone from 0.1 to 0.11 with one anonymous maintainer, which is a poor fit for an app that will hold broker credentials. The three tools are small series-primitive drawings in `drawings/`.
 - **As built:** tools are click, then click. One primitive draws every drawing. Clicking a drawing selects it without blocking the chart's pan; only grabbing a handle (or a horizontal line) takes the mouse from the chart. An anchor seen on a coarser timeframe sits on the bar that contains its time; times outside the loaded bars are placed by stepping the timeframe.
 - **Original note:** first evaluate the npm package [`lightweight-charts-drawing`](https://cdn.jsdelivr.net/npm/lightweight-charts-drawing@0.1.1/README.md), which offers trend lines, rectangles and more for this library. Use it for lines and boxes only if it works with the current v5 release and its licence is permissive. Otherwise write the three tools as primitives; the library's own plugin examples include a trend line and a rectangle. The FRVP tool is custom either way.
@@ -503,7 +503,7 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 ## Owner's additions (2026-12-08)
 
-Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4, F5, then F8 and F9 (small, may be pulled forward when the owner asks). Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4 (done), F5 (done), then F8 and F9 (small, may be pulled forward when the owner asks). Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
 
 ### F1. Log scale: audit and make it correct
 
@@ -578,12 +578,19 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
   - Timeframe per symbol: `timeframes` in `chartdesk.view`, keyed `assetClass:symbol`. Opening a symbol with none keeps the current timeframe.
   - The indicator set switches before the bars are fetched, because it decides how much history to load.
   - The drawing list stays a pop-over from the left toolbar; moving it into the panel is left for the owner to ask.
+  - The asset-class select and search box in the panel were removed (owner, 2026-12-10): "+" is the only way to add, so a symbol is added by opening it first.
 
 ### F4. Notes per symbol
 
 - A notes area in the right panel for the current symbol: plain text, saved as you type, with the time of the last edit. A symbol with notes shows a small mark in the list.
 - Notes are per symbol, not per timeframe or per drawing.
 - **Done when:** notes save and come back after reload and after switching symbols.
+- **As built (2026-12-10):**
+  - `chartdesk.notes`: `{"assetClass:symbol": {text, edited}}`, one object so the list can mark noted symbols; `edited` is epoch ms. Blank text removes the entry. Code in `frontend/src/notes.ts`, UI at the bottom of `frontend/src/ui/symbol-panel.ts`.
+  - Saved on every keystroke (localStorage is cheap; F5's backend store will batch writes). The edit time is shown in local time, "Edited 10 Dec 2026, 19:05".
+  - The mark is a small grey dot after the symbol. The text box can be resized by its corner; the size is not remembered.
+  - Full page (owner, 2026-12-10): an expand button in the notes header moves the same notes section into a modal dialog (900 px wide, nearly full height) and back, so text, cursor and scroll carry over. Esc or the button closes it.
+  - Markdown (owner chose the library, 2026-12-10): `marked` 18.3.0 renders (GitHub flavour, single newlines are line breaks) and `DOMPurify` 3.5.0 sanitises, pinned exact, about 50 KB together (`frontend/src/ui/markdown.ts`). The text stays plain; an eye/pencil button in the notes header switches between the text box and the rendered preview, remembered in `chartdesk.notesMode`. Double-click on the preview edits. Links open in a new tab. Images and `<style>` are removed, so a note never loads anything from the web.
 
 ### F5. Keep all analyses between runs
 
@@ -596,6 +603,14 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
   - Export and import buttons download and upload the whole file, for backups and moving machines.
 - **Two tabs:** the last save wins. Say so in the README; do not build merging.
 - **Done when:** stopping the server, restarting it and opening the app in a different browser shows the same symbol list, drawings, indicators and notes; README says where the file is and how to back it up.
+- **As built (2026-12-10):** a JSON file, not SQLite (owner's choice).
+  - Backend `backend/services/workspace.py`: `{"version": 1, "entries": {key: value}}`, keys are the frontend's `chartdesk.*` storage keys. Temp file + fsync + rename; the previous file copied to `.bak` first. An unreadable or newer-version file is never written over; every call fails with a message naming the `.bak`. A lock serialises writes.
+  - Endpoints: `GET /api/workspace` (whole file), `PATCH /api/workspace` `{"entries": {key: value or null}}` (per-key changes, null removes), `PUT /api/workspace` (import a whole file), `GET /api/workspace/export` (download). Without a configured file (`create_app(registry)`, tests, demos) they answer 503 and the frontend stays in localStorage.
+  - Path: `CHARTDESK_WORKSPACE`, else `[workspace] path` in `config.toml`, else `data/workspace.json`, relative to the repo root.
+  - Frontend `storage.ts` keeps the same synchronous API: a top-level await reads the file once before any module loads state, reads come from memory, changes go out per key after 400 ms (retried every 5 s on failure, flushed with keepalive when the tab is hidden or closed). Every write is mirrored to localStorage; the theme must be, for the first paint.
+  - Moving old state in: the first time a browser starts with the file (no `chartdesk-synced` mark in its localStorage), its `chartdesk.*` keys that the file lacks are added; the file wins on keys both have. Per browser, so opening a fresh browser first does not block the old one's state.
+  - Import checks the file before asking. Errors clear after 6 s.
+  - Toolbar "Workspace" menu: Export… (a download built in the browser, works in both modes) and Import… (asks first, then reloads); its tooltip says where saves go.
 
 ### F7. Timeframe set
 
