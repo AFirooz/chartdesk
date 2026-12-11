@@ -166,16 +166,6 @@ chart.api.subscribeCrosshairMove((param) => {
 });
 legend.render();
 
-async function saveDefaultIndicators(): Promise<void> {
-  const count = indicators.list().length;
-  const message =
-    count === 0
-      ? 'Make the default empty? Symbols without indicators of their own will show none.'
-      : `Show ${count === 1 ? 'this indicator' : `these ${count} indicators`} on every symbol ` +
-        'that has none of its own?';
-  if (await confirmDialog(message, 'Save as default')) indicators.saveAsDefault();
-}
-
 /** Download everything as one JSON file. */
 async function exportToFile(): Promise<void> {
   const file = await exportWorkspace();
@@ -220,7 +210,6 @@ function importFromFile(): void {
 
 const toolbar = new Toolbar(document.getElementById('toolbar')!, {
   onAddIndicator: (type) => indicators.add(type),
-  onSaveDefaultIndicators: () => void saveDefaultIndicators(),
   onAssetClass: (assetClass) => goTo(assetClass, view.symbols[assetClass] ?? FIRST_SYMBOL[assetClass]),
   onInstrument: (instrument) => goTo(instrument.asset_class, instrument.symbol),
   onTimeframe: (timeframe) => {

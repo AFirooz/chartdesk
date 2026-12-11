@@ -2,12 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LSMA from './scripts/lsma';
 import {
   createInstance,
-  loadDefault,
   loadInstances,
   migrateV1,
   resolveLines,
   restore,
-  saveDefault,
   saveInstances,
 } from './store';
 
@@ -92,28 +90,12 @@ describe('sets per symbol', () => {
 
   const lsma = () => createInstance(LSMA);
 
-  it('a symbol without its own set shows the default, empty until one is saved', () => {
-    expect(loadInstances('crypto', 'BTC/USD')).toEqual([]);
-    const set = [lsma()];
-    saveDefault(set);
-    expect(loadInstances('crypto', 'BTC/USD')).toEqual(set);
-  });
-
-  it('a symbol\'s own set wins, even when empty', () => {
-    saveDefault([lsma()]);
+  it('each symbol has its own set; a symbol without one has none', () => {
     const own = [lsma(), lsma()];
     saveInstances('equity', 'AAPL', own);
     saveInstances('crypto', 'BTC/USD', []);
     expect(loadInstances('equity', 'AAPL')).toEqual(own);
     expect(loadInstances('crypto', 'BTC/USD')).toEqual([]);
-    expect(loadInstances('fx', 'EUR/USD')).toHaveLength(1);
-  });
-
-  it('the one set from before F3 becomes the default', () => {
-    const old = [lsma()];
-    localStorage.setItem('chartdesk.indicators', JSON.stringify({ version: 2, instances: old }));
-    expect(loadDefault()).toEqual(old);
-    expect(localStorage.getItem('chartdesk.indicators')).toBeNull();
-    expect(loadInstances('crypto', 'ETH/USD')).toEqual(old);
+    expect(loadInstances('fx', 'EUR/USD')).toEqual([]);
   });
 });

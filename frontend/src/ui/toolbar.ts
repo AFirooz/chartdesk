@@ -21,8 +21,6 @@ export interface MenuItem {
 
 export interface ToolbarHandlers {
   onAddIndicator(type: string): void;
-  /** "Save as default": this symbol's indicators for symbols without their own. */
-  onSaveDefaultIndicators(): void;
   onAssetClass(assetClass: AssetClass): void;
   onInstrument(instrument: Instrument): void;
   onTimeframe(timeframe: ChartTimeframe): void;
@@ -114,19 +112,7 @@ export class Toolbar {
       this.search.element,
       timeframes,
       this.logButton,
-      menu(
-        'Indicators',
-        indicators,
-        handlers.onAddIndicator,
-        [
-          {
-            label: 'Save as default',
-            title: "Show this chart's indicators on every symbol that has none of its own",
-            onPick: handlers.onSaveDefaultIndicators,
-          },
-        ],
-        'Filter indicators',
-      ),
+      menu('Indicators', indicators, handlers.onAddIndicator, [], 'Filter indicators'),
       this.name,
       spacer,
       this.live,

@@ -22,7 +22,6 @@ import {
   defOf,
   loadInstances,
   resolveLines,
-  saveDefault,
   saveInstances,
   type Instance,
 } from './store';
@@ -70,11 +69,6 @@ export class IndicatorLayer {
     this.bars = []; // the last symbol's bars: no lines until this one's arrive
     this.drawAll();
     this.onChange?.();
-  }
-
-  /** Use this symbol's indicators for every symbol that has none of its own. */
-  saveAsDefault(): void {
-    saveDefault(this.instances);
   }
 
   /** Every line's settings, the theme's defaults filled in. */

@@ -1,6 +1,5 @@
 // The indicators on the chart and their settings. Each symbol keeps its own set;
-// a symbol with none saved shows the default set, which the owner saves from any
-// chart ("Save as default"). Changing a symbol's indicators gives it its own set.
+// a new symbol starts with none.
 //
 // A line saves only the colour, width and style the owner chose (`LineChoice`);
 // the rest are the indicator's defaults (`resolveLines`). Themes do not change them.
@@ -16,13 +15,10 @@ import {
   type Source,
 } from './common';
 import type { AssetClass } from '../api/client';
-import { forget, load, save } from '../storage';
+import { load, save } from '../storage';
 import { SCRIPTS } from './scripts';
 
 export const DEFS: IndicatorDef[] = SCRIPTS;
-const DEFAULT_KEY = 'chartdesk.indicators.default';
-/** Before F3 one set served every symbol; it becomes the default set. */
-const GLOBAL_KEY = 'chartdesk.indicators';
 const VERSION = 2; // 1 was a bare array with every line setting saved
 
 /** One indicator on the chart. Several instances of the same type are allowed. */
@@ -139,28 +135,12 @@ export function parseSet(saved: unknown): Instance[] {
 
 const wrap = (instances: readonly Instance[]) => ({ version: VERSION, instances });
 
-/** The symbol's own set, or the default set when it has none. */
+/** The symbol's own set; none until indicators are added to it. */
 export function loadInstances(assetClass: AssetClass, symbol: string): Instance[] {
   const own = load(symbolKey(assetClass, symbol));
-  return own === undefined ? loadDefault() : parseSet(own);
+  return own === undefined ? [] : parseSet(own);
 }
 
-/** Saved even when empty, so removing every indicator does not bring the default back. */
 export function saveInstances(assetClass: AssetClass, symbol: string, instances: readonly Instance[]): void {
   save(symbolKey(assetClass, symbol), wrap(instances));
-}
-
-export function loadDefault(): Instance[] {
-  const saved = load(DEFAULT_KEY);
-  if (saved !== undefined) return parseSet(saved);
-  const global = load(GLOBAL_KEY);
-  if (global === undefined) return [];
-  const instances = parseSet(global);
-  saveDefault(instances);
-  forget(GLOBAL_KEY);
-  return instances;
-}
-
-export function saveDefault(instances: readonly Instance[]): void {
-  save(DEFAULT_KEY, wrap(instances));
 }

@@ -76,10 +76,7 @@ its values under the crosshair. Hover a legend row for hide, settings and remove
 double-clicking the name also opens settings. Settings apply as you change them
 and are remembered across reloads.
 
-Each symbol keeps its own indicators. A symbol you have not changed shows the
-default set; **Indicators → Save as default** makes the current chart's set the
-default. Until you save one, the default is empty. Once you add, change or remove
-an indicator on a symbol, that symbol keeps its own set, even an empty one.
+Each symbol keeps its own indicators; a new symbol starts with none.
 
 The maths comes from the [`trading-signals`](https://github.com/bennycode/trading-signals)
 library (MIT, pinned to one version). Each indicator is a short script in
