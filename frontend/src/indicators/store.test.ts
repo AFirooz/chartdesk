@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import LSMA from './scripts/lsma';
+import { lsma as LSMA } from './scripts/moving-averages';
 import {
   createInstance,
   loadInstances,

@@ -1,5 +1,5 @@
 // Smoothed Moving Average: Wilder's smoothing, TradingView's ta.rma. Our own maths,
-// kept as the test reference for scripts/smma.ts (PLAN.md F10).
+// kept as the test reference for the `smma` script in scripts/moving-averages.ts (PLAN.md F10).
 // Seeded with the simple average of the first `length` values, then
 // smma = (prev * (length - 1) + value) / length.
 //

@@ -1,5 +1,5 @@
 // Ichimoku Cloud, matching TradingView's built-in. Our own maths, kept as the test
-// reference for scripts/ichimoku.ts (PLAN.md F10).
+// reference for the `ichimoku` script in scripts/bands-and-stops.ts (PLAN.md F10).
 //
 // Each line is a range midpoint: (highest high + lowest low) / 2 over a window.
 // Span A and Span B are drawn `displacement - 1` bars ahead of the bar they are

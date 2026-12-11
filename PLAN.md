@@ -769,6 +769,7 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
   - Indicators menu filter ranks matches: the type, the name or its bracketed abbreviation equal to the text first, then names starting with it. "rsi" adds RSI, "volume" adds Volume.
   - Scaling: ROC is shown in percent (the library gives a fraction); Stochastic RSI's K and D are SMAs of the library's raw value times 100, as on TradingView. OBV, A/D, PVT and Williams A/D are cumulative from the first loaded bar.
   - **Skipped:** TD Sequential (counts), Swing Index and Accumulative Swing Index (a futures limit move), Market Facilitation Index (meant as coloured bars).
+  - **Files (owner, 2026-12-11):** the scripts are grouped by category instead of one file each: `moving-averages.ts`, `bands-and-stops.ts`, `oscillators-part1.ts` and `-part2.ts` (split by name, a file past about 30 scripts gets parts), `trend-strength.ts`, `volatility.ts` and `volume.ts`, one `export const` per script. `scripts/index.ts` loads every export of every file (`import.meta.glob`), so a new script needs no list entry, and it throws if two share a type. No index of which file holds what: grep for the type, e.g. `grep -rn "type: 'rsi'" frontend/src/indicators/scripts`.
 
 ### Later, not planned yet
 

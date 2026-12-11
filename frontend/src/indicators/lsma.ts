@@ -1,6 +1,6 @@
 // Least Squares Moving Average: the end point of a regression line fitted to the
 // last `length` values. Same as TradingView's ta.linreg(source, length, offset).
-// Our own maths, kept as the test reference for scripts/lsma.ts (PLAN.md F10).
+// Our own maths, kept as the test reference for the `lsma` script in scripts/moving-averages.ts (PLAN.md F10).
 
 import type { Bar } from '../api/client';
 import { sourceValue, type Point, type Source } from './common';

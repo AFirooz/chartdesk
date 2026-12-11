@@ -81,7 +81,10 @@ Each symbol keeps its own indicators; a new symbol starts with none.
 The maths comes from the [`trading-signals`](https://github.com/bennycode/trading-signals)
 library (MIT, pinned to one version). Each indicator is a short script in
 `frontend/src/indicators/scripts/` that declares its inputs and lines and calls the
-library; there is no other definition to maintain. On the price chart:
+library; there is no other definition to maintain. The scripts are grouped by
+category, one file each (oscillators in two parts), and every script in the folder
+is loaded. To find one: `grep -rn "type: 'rsi'" frontend/src/indicators/scripts`.
+On the price chart:
 
 - **Moving averages:** SMA, EMA, WMA, DEMA, TEMA, HMA, RMA, SMMA, LSMA, TRIMA,
   ZLEMA, ALMA, T3, KAMA, FRAMA, VIDYA, McGinley Dynamic, Super Smoother,
