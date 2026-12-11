@@ -58,7 +58,7 @@ Version 1 is one chart in a desktop browser with three indicators, three drawing
 - Order placement or anything that touches account balances or positions
 - A database or disk cache (use an in-memory cache until it is measurably slow)
 - User accounts, Docker, cloud hosting, mobile layout
-- Multi-chart layouts, alerts, a plugin system, a scripting language
+- Multi-chart layouts, alerts, a plugin system, a scripting language (F10's indicator scripts are TypeScript files in the repo, built with the app; that is not a scripting language in the app)
 - Aggregated crypto volume across exchanges (planned later; see Milestones)
 
 **Added by the owner on 2026-12-08** (see "Owner's additions"): drawing editing and styles, a symbol list panel with per-symbol indicators, notes per symbol, and saving all analyses to disk. Saving analyses is a file of the owner's own work, not a market-data cache, so the "no database or disk cache" rule above still holds for bars.
@@ -503,7 +503,7 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 ## Owner's additions (2026-12-08)
 
-Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4 (done), F5 (done), F8 (done), F9 (done) (small, may be pulled forward when the owner asks). Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4 (done), F5 (done), F8 (done), F9 (done), then F10 and F11 (planned 2026-12-10, in that order). Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
 
 ### F1. Log scale: audit and make it correct
 
@@ -689,6 +689,63 @@ The owner (2026-12-10): inside the chart, hide the mouse pointer and show a smal
 - **Done when:** in both themes the pointer is the small cross over the plot and normal elsewhere.
 - **As built (2026-12-10):** a CSS cursor, an inline SVG 16 px cross with 2 px strokes in the theme's text colour and a faint dark halo (so it shows on Mono's white bars), hotspot at its centre. Per theme as `--cross-cursor` in `style.css`, applied to the chart element; the axes set their own pointer. The drawing layer uses the same cross while a drawing tool is active (it showed the system crosshair) and still sets move, grab and pointer over drawings and handles. The system crosshair is the fallback.
 
+### F10. Indicator scripts on the `trading-signals` library
+
+The owner (2026-12-10): a collection of indicators he does not have to define or maintain one by one.
+
+- **Library:** `trading-signals` (MIT, no runtime dependencies, 127 indicators in 8.4.1), chosen over `indicatorts` (90). Approved by the owner 2026-12-10. It supplies the maths only; it has no chart and no data.
+  - Pinned to an exact version, like `marked` and `dompurify`. Nothing changes until an upgrade is made on purpose.
+  - Works bar by bar (`add`, `getResult`, `isStable`), which a later backtest loop also needs.
+- **One script per indicator**, a short TypeScript file under `frontend/src/indicators/scripts/`, built with the app (no editor in the app, nothing evaluated at run time). The script itself declares its inputs, placement and lines, so there is no separate definition:
+  ```ts
+  // scripts/rsi.ts (the shape, not the final API)
+  export default script('rsi', 'Relative Strength Index (RSI)', (s) => {
+    const length = s.input.int('length', 'Length', 14, { min: 1, max: 2000 });
+    const source = s.input.source('source', 'Source', 'close');
+    s.pane('below'); // default: on the price chart
+    s.plot('rsi', 'RSI', s.run(new RSI(length), source));
+    s.level(70);
+    s.level(30);
+  });
+  ```
+  - The app runs a script once with the defaults to learn its inputs, lines and placement, and builds today's `IndicatorDef` from that. The settings dialog, legend, storage and themes stay as they are.
+  - Inputs and lines have explicit keys, so a label can change without losing saved settings.
+  - A script must declare the same inputs and lines whatever the input values are (no `if` around `input` or `plot`); a test checks it.
+- **One adapter, no maths in our layer.** `s.run` is the only code between the bars and the library. It does three things: feeds each bar in the shape the indicator asks for (the library says so in `inputShape`: price, high/low/close, volume and so on), puts each result on its bar's time, and leaves out results until the indicator is stable.
+  - Indicators are computed from scratch over the loaded bars on every change, as today. No state is kept between updates, so live values cannot drift from a full recompute. Use the library's `replace` only if this is measurably slow.
+  - History to load: the library's `getRequiredInputs()`, or more when the script says so (recursive averages need longer to settle).
+- **The three indicators we have** (LSMA, SMMA, Ichimoku) become scripts with the same type, input keys and line keys, so saved workspaces load unchanged.
+  - `lsma.ts`, `smma.ts` and `ichimoku.ts` stay as test references (owner, 2026-12-10). If the library's values match ours after warm-up, the script uses the library. If not, the script keeps our maths and the difference is written here; the owner's charts do not change silently.
+- **What ships:** every library indicator that draws as lines on the price chart (moving averages, bands, channels, stops). Indicators that need a pane below wait for F11. Any that fit neither (signals, counts) are listed here and skipped.
+- **Indicators menu:** gets a filter box, since the list grows from 3 to dozens.
+- **Trusting the numbers** (owner's decisions, 2026-12-10):
+  - **Snapshot test:** one fixture of made-up bars goes through every script; the values are committed. Between upgrades the library cannot change, so a changed number means our layer changed. After an upgrade the diff shows which indicators moved.
+  - **Upgrades:** upstream changes are accepted (the library has more people on it than this app does). Update the snapshot, name the version in the commit. No review of their changelog is required.
+  - **No second source.** A TA-Lib cross-check was offered and skipped.
+  - **Layer tests, run for every script:** each value sits on the right bar time; nothing is shown before the indicator is stable; identities hold (SMA 1 = the source, a flat series gives a flat line); a script missing from the fixture run fails the suite.
+  - **TradingView:** cannot be an automated test (it needs real prices, which are never committed). The owner checks the look by hand. Where the library seeds an average differently from TradingView, the first bars differ; note it per indicator when found.
+- **Done when:** the Indicators menu lists the shipped overlays with a filter; each can be added, set and removed like today's three; a workspace saved before F10 loads with the same lines; the snapshot and layer tests cover every script.
+
+### F11. Pane below the chart
+
+The owner (2026-12-10): a pane under the chart, for indicators that are not on the price scale (RSI, MACD and the like).
+
+- **Panes:** each indicator whose script says `pane('below')` gets its own pane under the price chart, as on TradingView. Lightweight Charts v5 has panes built in (shared time axis, crosshair across panes, a separator to drag).
+  - Each pane has its own price scale, always linear; the log toggle acts on the price pane only.
+  - Its legend row sits at the pane's top left with the same eye, gear and X. Hiding the indicator keeps the pane; removing it removes the pane.
+  - Pane heights can be dragged and are remembered with the indicator.
+  - Drawings and the volume profile stay on the price pane.
+- **Script additions:** `plot` gains a histogram style (MACD), and `level` draws a fixed horizontal guide (RSI 30 and 70).
+- **What ships:** the library's remaining indicators that draw as lines or histograms in a pane (RSI, MACD, Stochastic, ATR, ADX, CCI, OBV, MFI and so on), each one a script, each in the F10 snapshot.
+- **Done when:** RSI and MACD show in panes below in both themes, with settings, hide, remove and resize; panes survive reload and a symbol switch; the price pane's log toggle, drawings and volume profile work as before.
+
+### Later, not planned yet
+
+Do not build these; they are here so F10 and F11 do not close the door on them.
+
+- **Strategies and backtesting** (owner, 2026-12-10: wanted later, details open). The idea so far: a strategy is a script in F10's format that also calls `buy()` and `sell()`, run bar by bar by our own small engine (positions, fees, stops, a trades list, an equity curve). `indicatorts`' backtest was looked at and is too basic (one gain number per strategy).
+- **Pine Script:** skipped (owner, 2026-12-10). If it comes back: PineTS, or plain TypeScript or Python.
+
 ### Target look: the owner's TradingView layout
 
 The owner's screenshots (2026-12-09) show the interface this app should grow towards: "This UI is what we are aiming for", to some extent, and not yet. Nothing here is scheduled except the colours, which become the Dark theme in F6; use the rest when a feature touches the same area (F2 for the drawing toolbar and profile style, F3 for the right panel). Do not copy TradingView's logo, name or icons; match the layout and behaviour.
@@ -736,6 +793,7 @@ Test the math and the provider contract; do not chase coverage on UI glue.
 | What | How |
 | --- | --- |
 | Indicator math | Unit tests (vitest) against small hand-computed series, including the first `length - 1` bars and a flat series |
+| Library indicators (F10) | One committed snapshot of every script over made-up bars, plus the layer tests listed under F10; our LSMA, SMMA and Ichimoku as references |
 | Volume profile math | Unit tests (pytest): one bar, a zero-range bar, a bar spanning all rows, a POC tie, the value-area walk, total volume conserved |
 | Timeframe aggregation | Unit tests: 1h to 4h and 1d to 1w, including a partial last bucket |
 | Provider contract | One shared pytest suite that every provider must pass: ascending bars, no duplicates, `start <= time < end`, correct symbol mapping, pagination across the provider's page size, each error type |
