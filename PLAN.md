@@ -513,7 +513,7 @@ Eleven milestones, built in order; each ends with passing tests, an updated READ
 
 ## Owner's additions (2026-12-08)
 
-Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4 (done), F5 (done), F8 (done), F9 (done), F10 (done), F11 (done), then F12 and F13 (2026-12-11), then F14. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
+Features the owner asked for after milestone 6. They come before milestones 7 to 10. Build order: F1 (done), F7 (done), F2 (done), F6 (done), F3 (done), F4 (done), F5 (done), F8 (done), F9 (done), F10 (done), F11 (done), then F12 and F13 (2026-12-11), then F14, then F15. Feature 5 comes last by the owner's choice, but features 3 and 4 keep all saved state behind one storage module so feature 5 only changes where that module writes.
 
 ### F1. Log scale: audit and make it correct
 
@@ -787,6 +787,11 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
 
 - **Asked:** a toggle to show or hide pre-market and after-hours candles; hidden by default; indicators computed on regular-hours bars only; daily and longer bars unchanged.
 - **As built (2026-12-11):** an EXT button on the right of the toolbar, after the data source, shown for stocks only; saved in the view as `extendedHours` (default off). `/api/bars`, `/api/stream` and `/api/volume-profile` take `session=regular|extended` (default `extended`). With `regular`, intraday stock bars (`session.applies`: instrument session "exchange", timeframe under a day) are built in `backend/services/session.py` and `bars.py`'s `_Plan`: base bars that divide half an hour (15m for 1h and 4h on Alpaca), only 09:30-16:00 New York, bucketed from the open (1h: 09:30 ... 15:30, the last a half hour; 4h: 09:30 and 13:30). Request windows start at 00:00 UTC, never inside regular hours. The cache still holds the native bars, so both modes share it. The live bar skips trades outside regular hours; before the open nothing comes until 09:30. The stream hub opens one feed for both modes when the mode changes nothing. The countdown ends an intraday stock bar at 16:00 New York when regular. The volume profile counts the same hours as the bars. No holiday or early-close calendar: such a day just has fewer bars.
+
+### F15. Listed symbols open at once (owner, 2026-12-11)
+
+- **Asked:** remove the short wait when switching symbols; keep bars for the symbols in the right-hand list, not the last 10 opened; no over-engineering.
+- **As built (2026-12-11):** `frontend/src/chart/bar-cache.ts`, in the page's memory only. After each chart load, `main.ts` hands the chart the list's keys (asset class, symbol, that symbol's last timeframe or the current one, the session); the cache drops other keys and fetches the missing ones one at a time (1000 bars). Leaving a chart stores its bars (newest 5000, with live and older history) if listed. Opening a kept key draws it at once, then fetches the newest bars and merges them (`withFresh`: same times replaced, older kept if they reach the fresh ones, newer live bars kept). A backend cache file was considered and left out: it helps only after a backend restart, and Alpaca's split-adjusted history would go stale after a split.
 
 ### Later, not planned yet
 

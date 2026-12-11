@@ -126,6 +126,13 @@ export class SymbolPanel {
     document.addEventListener("visibilitychange", () => this.refreshQuotes());
   }
 
+  /** Called after the owner changes the list. */
+  onListChange?: () => void;
+
+  get symbols(): readonly ListedSymbol[] {
+    return this.list;
+  }
+
   get isOpen(): boolean {
     return !this.root.classList.contains("closed");
   }
@@ -336,6 +343,7 @@ export class SymbolPanel {
     this.list = list;
     saveList(list);
     this.render();
+    this.onListChange?.();
   }
 
   private render(): void {

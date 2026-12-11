@@ -19,9 +19,18 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { fetchBars, type AssetClass, type Bar, type Instrument, type Session, type Timeframe } from '../api/client';
+import {
+  fetchBars,
+  type AssetClass,
+  type Bar,
+  type BarsResponse,
+  type Instrument,
+  type Session,
+  type Timeframe,
+} from '../api/client';
 import type { Theme } from '../theme';
 import { fitWithoutSpikes } from './autoscale';
+import { BarCache, withFresh, type BarsKey } from './bar-cache';
 import { LiveFeed, mergeBar, type LiveMode } from './live';
 import { formatPrice } from './price';
 import { CountdownLabel, closeTime } from './countdown';
@@ -101,7 +110,8 @@ export class Chart {
   private lastPrice?: IPriceLine;
   // Bumped on every show(); responses from an earlier symbol or timeframe are dropped.
   private generation = 0;
-  private current?: { assetClass: AssetClass; symbol: string; timeframe: Timeframe; session: Session };
+  private current?: BarsKey;
+  private readonly cache = new BarCache();
 
   constructor(container: HTMLElement, theme: Theme) {
     this.theme = theme;
@@ -154,7 +164,8 @@ export class Chart {
 
   /**
    * Load and display a symbol. `session`: regular hours only, or with extended hours
-   * (stocks). Rejects with ApiError; the previous chart stays on failure.
+   * (stocks). Rejects with ApiError; the previous chart stays on failure. Bars kept for
+   * a listed symbol draw at once, and the newest bars are fetched and merged in after.
    */
   async show(
     assetClass: AssetClass,
@@ -163,11 +174,54 @@ export class Chart {
     session: Session,
   ): Promise<Instrument> {
     const generation = ++this.generation;
+    this.remember();
+    const key = { assetClass, symbol, timeframe, session };
+    const kept = this.cache.get(key);
+    if (kept) {
+      this.display(key, kept);
+      void this.refresh(generation);
+      return kept.instrument;
+    }
     const response = await fetchBars(assetClass, symbol, timeframe, undefined, this.minBars, session);
     if (generation !== this.generation) return response.instrument;
+    this.display(key, response);
+    return response.instrument;
+  }
 
+  /** Keep the bars of these symbols in the page (the owner's list), fetched ahead. */
+  keepBars(keys: readonly BarsKey[]): void {
+    this.cache.want(keys);
+    this.remember(); // the chart's own bars, so they are not fetched again
+    void this.cache.fill();
+  }
+
+  /** Keep the chart's bars, with live and older history, if its symbol is listed. */
+  private remember(): void {
+    if (!this.current || !this.instrument) return;
+    const { instrument, bars, hasMore } = this;
+    this.cache.put(this.current, { instrument, timeframe: this.current.timeframe, bars, has_more: hasMore });
+  }
+
+  /** The newest bars for kept ones just drawn; the chart stays as it is if this fails. */
+  private async refresh(generation: number): Promise<void> {
+    if (!this.current) return;
+    const { assetClass, symbol, timeframe, session } = this.current;
+    try {
+      const fresh = await fetchBars(assetClass, symbol, timeframe, undefined, this.minBars, session);
+      const first = fresh.bars[0];
+      if (generation !== this.generation || !first) return;
+      this.bars = withFresh(this.bars, fresh.bars);
+      if (this.bars[0] === first) this.hasMore = fresh.has_more; // no older kept bars before it
+      this.publish();
+    } catch {
+      // The live feed reports a lost connection; the kept bars stay.
+    }
+  }
+
+  private display(key: BarsKey, response: BarsResponse): void {
+    const { assetClass, timeframe, session } = key;
     this.current = { assetClass, symbol: response.instrument.symbol, timeframe, session };
-    this.bars = response.bars;
+    this.bars = [...response.bars]; // the live feed changes these; not the kept copy
     this.hasMore = response.has_more;
     this.crosshair = crosshairKind(timeframe);
     const precision = response.instrument.price_precision;
@@ -187,7 +241,6 @@ export class Chart {
       from: count - INITIAL_VISIBLE_BARS,
       to: count + this.futureBars + 8,
     });
-    return response.instrument;
   }
 
   /**
@@ -354,10 +407,13 @@ export class Chart {
     try {
       const response = await fetchBars(assetClass, symbol, timeframe, oldest.time, undefined, session);
       if (generation !== this.generation) return;
+      // Only bars before the first one: fresh bars merged in meanwhile may reach further back.
+      const first = this.bars[0]?.time ?? Infinity;
+      const older = response.bars.filter((bar) => bar.time < first);
       this.hasMore = response.has_more && response.bars.length > 0;
-      if (response.bars.length > 0) {
+      if (older.length > 0) {
         loaded = true;
-        this.bars = [...response.bars, ...this.bars];
+        this.bars = [...older, ...this.bars];
         this.publish(); // the visible range stays put
       }
     } catch {

@@ -281,6 +281,20 @@ toolbar.setTheme(theme().name);
 const panel = new SymbolPanel(document.getElementById('panel')!, (item) =>
   goTo(item.assetClass, item.symbol),
 );
+panel.onListChange = keepListedBars;
+let enabledClasses: AssetClass[] = [];
+
+/** Keep the bars of the listed symbols in the page, each on the timeframe it opens on. */
+function keepListedBars(): void {
+  const session = view.extendedHours ? 'extended' : 'regular';
+  const listed = panel.symbols.filter((item) => enabledClasses.includes(item.assetClass));
+  chart.keepBars(
+    listed.map(({ assetClass, symbol }) => {
+      const timeframe = view.timeframes[symbolKey(assetClass, symbol)] ?? view.timeframe;
+      return { assetClass, symbol, timeframe, session };
+    }),
+  );
+}
 
 /** Load a symbol on its own last timeframe (or keep the current one if it has none). */
 function goTo(assetClass: AssetClass, symbol: string): void {
@@ -357,6 +371,7 @@ async function show(): Promise<void> {
     refreshScale(); // a new chart starts with auto on
     status(null);
     save();
+    keepListedBars(); // after the chart, so fetching ahead does not hold it up
   } catch (error) {
     if (request !== latest) return;
     status(error instanceof ApiError ? error.message : String(error), true);
@@ -374,6 +389,7 @@ async function start(): Promise<void> {
   toolbar.setAssetClasses(classes);
   panel.setAssetClasses(classes);
   const enabled = classes.filter((info) => info.enabled).map((info) => info.asset_class);
+  enabledClasses = enabled;
   if (enabled.length === 0) {
     status('No data provider is set up. Check config.toml.', true);
     return;
