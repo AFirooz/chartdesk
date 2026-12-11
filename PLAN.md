@@ -10,7 +10,7 @@ You are building a personal, open-source charting web app for one owner. Build i
 - **Fixed rules:** everything under Architecture (design rules) and Public repo rules. Do not trade these away.
 - **Defaults:** everything else. Improve a default when you can say why in the commit message.
 - **Fact labels:** statements about external APIs are marked **Checked** (confirmed against the linked docs on 2026-12-07) or **Unverified** (from memory; confirm in the docs before coding against it).
-- **When docs and this brief disagree, the docs win.** Record the difference under "Provider notes" in the README.
+- **When docs and this brief disagree, the docs win.** Record the difference under "Provider notes" in `docs/guide.md`.
 - **The owner** is a software engineer who is comfortable with Python and reads code. Write for that reader in commits and the README.
 
 ## Background
@@ -471,11 +471,11 @@ The repo is public from the first commit, so secrets and market data must never 
 - Add only dependencies with permissive licences (MIT, BSD, Apache 2.0).
 - Do not name the app or repo after TradingView, Schwab or any other provider.
 
-**README must include**
+**README must include** (kept short, owner 2026-12-11; feature detail, provider setup steps and "Provider notes" live in `docs/guide.md`)
 
-- What the app is, with one screenshot
+- What the app is, with one screenshot (BTC/USD daily, demo prices)
 - A quick start that works with zero keys (Coinbase only)
-- Setup steps per provider, and a "Provider notes" section for known limits
+- Which keys each provider needs, linking to the guide's setup steps
 - A statement that the project is not affiliated with any provider, that each user brings their own keys and follows each provider's terms, and that nothing in it is financial advice
 
 **Things this repo will not contain**
