@@ -974,6 +974,7 @@ dialog.settings .line-row {
 
 dialog.settings .line-row.unnamed {
   grid-template-columns: 34px 62px 76px;
+  justify-content: end;
 }
 
 dialog.settings input[type='checkbox'] {
