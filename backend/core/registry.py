@@ -23,6 +23,12 @@ def _alpaca() -> DataProvider:
     return AlpacaProvider.from_env()
 
 
+def _oanda() -> DataProvider:
+    from backend.providers.oanda import OandaProvider
+
+    return OandaProvider.from_env()
+
+
 def _fake() -> DataProvider:
     # The fake lives with the tests but doubles as the offline demo mode.
     from backend.tests.fake_provider import FakeProvider
@@ -35,6 +41,7 @@ FACTORIES: dict[str, Callable[[], DataProvider]] = {
     "alpaca": _alpaca,
     "coinbase": _coinbase,
     "fake": _fake,
+    "oanda": _oanda,
 }
 
 

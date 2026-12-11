@@ -6,10 +6,10 @@ drag-to-draw fixed range volume profile.
 
 ![BTC/USD daily chart in demo mode, with made-up prices](docs/screenshot.png)
 
-**Status: milestone 6 of 10.** The chart, symbol search, seven timeframes (5m, 15m, 1h, 4h, D, W, M), the
+**Status: milestone 7 of 10.** The chart, symbol search, seven timeframes (5m, 15m, 1h, 4h, D, W, M), the
 log scale, history scrolling, three indicators, three drawing tools, the fixed
-range volume profile and live updates work on Coinbase (crypto) and Alpaca
-(stocks) data. OANDA, Schwab and FOREX.com are not built yet. The full plan is in [PLAN.md](PLAN.md).
+range volume profile and live updates work on Coinbase (crypto), Alpaca
+(stocks) and OANDA (FX) data. Schwab and FOREX.com are not built yet. The full plan is in [PLAN.md](PLAN.md).
 
 ## Quick start (no keys needed)
 
@@ -266,7 +266,7 @@ no login of its own, so do not expose it to a network.
 | --- | --- | --- | --- |
 | Coinbase | Crypto | Nothing | Working |
 | Alpaca | Stocks and ETFs | API key ID and secret (free plan is enough) | Working |
-| OANDA | FX | Demo account token | Not built yet (milestone 7) |
+| OANDA | FX | Demo account token | Working |
 | Schwab | Stocks and ETFs | OAuth app key and secret | Not built yet (milestone 8) |
 | FOREX.com | FX | Username, password, AppKey | Not built yet (milestone 9) |
 
@@ -287,6 +287,25 @@ No setup. `crypto = "coinbase"` is the default.
 4. Keep `equity = "alpaca"` in `config.toml` and restart `make dev`.
 
 Paper and live account keys both work.
+
+### OANDA
+
+1. Open a free demo (fxTrade Practice) account at <https://www.oanda.com>. No
+   funding needed.
+2. Log in, open **Manage API Access** in your account settings and generate a
+   personal access token. Copy it.
+3. In `.env` in the repo root:
+   ```
+   OANDA_API_TOKEN=<your token>
+   OANDA_ENV=practice
+   ```
+   Use `live` only with a live account's token. If the token can see several
+   accounts, the first is used for the pair list and live prices;
+   `OANDA_ACCOUNT_ID=<id>` picks another.
+4. Keep `fx = "oanda"` in `config.toml` and restart `make dev`.
+
+The app only reads prices: every request to OANDA is a GET, and nothing is sent
+to the account.
 
 ## Provider notes
 
@@ -333,6 +352,22 @@ Where a provider's real behaviour differs from PLAN.md, or limits what the app s
 - Bars include pre-market and after-hours trading. There is no regular-hours
   toggle yet.
 - The free plan allows 200 requests a minute. History goes back to January 2016.
+
+### OANDA
+
+- **Mid prices**, the middle of bid and ask, as OANDA's own charts default to.
+- **Volume is tick volume**: OANDA's count of price changes, not traded size.
+  The volume profile says "tick volume".
+- **Daily bars follow the FX day**, 17:00 to 17:00 New York, and show on the date
+  the day ends on: Sunday evening's trading is part of Monday's bar. Weekly and
+  monthly bars are built from those.
+- 4h bars are built from 1h bars on fixed UTC hours (00:00, 04:00 ...), not from
+  17:00 New York.
+- Only currency pairs are listed; OANDA's metals (gold, silver) and CFDs are left
+  out.
+- **Live bars** move with the price stream's mid prices (at most four updates a
+  second). Every 10 seconds the live bar is replaced by OANDA's candle, so its
+  range and volume match a reload; between those, its volume runs behind.
 
 ### Prices are never changed
 

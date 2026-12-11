@@ -14,7 +14,7 @@ from backend.core.provider import (
     ProviderUnavailable,
     UnknownSymbol,
 )
-from backend.tests import alpaca_mock, coinbase_mock
+from backend.tests import alpaca_mock, coinbase_mock, oanda_mock
 
 START = 1_700_000_000 - 1_700_000_000 % 60  # an arbitrary fixed minute in the past
 
@@ -57,6 +57,20 @@ CASES = {
         native_symbol="AAPL",
         timeframe=Timeframe.M1,
         page_size=10_000,
+    ),
+    "oanda": Case(
+        build=oanda_mock.build,
+        instrument=Instrument(
+            symbol="EUR/USD",
+            asset_class=AssetClass.FX,
+            name="Euro / US Dollar",
+            price_precision=5,
+            volume_kind="tick",
+            session="24x5",
+        ),
+        native_symbol="EUR_USD",
+        timeframe=Timeframe.M1,
+        page_size=4000,
     ),
 }
 
