@@ -128,12 +128,10 @@ press-and-drag.
   locked ones; other symbols' drawings are not touched.
 - **Extend.** A trend line can continue past its left end, its right end, or
   both. A horizontal line can be a ray to the right from where it was placed.
-- **Scale link.** A trend line follows the chart by default: straight on screen
-  in linear and in log, so toggling the scale changes the prices it passes
-  through between its anchors (as on TradingView). "Straight in log" keeps it
-  straight in log space, so on a linear chart it is a curve through the same
-  anchors; "Straight in linear" is the reverse. Moving a drawing keeps its
-  proportions in log space and its price distances in linear space.
+- **Log scale.** Every drawing follows the chart: a trend line is straight on
+  screen in linear and in log, so toggling the scale changes the prices it
+  passes through between its anchors (as on TradingView). Moving a drawing keeps
+  its proportions in log mode and its price distances in linear mode.
 - **Style memory.** A new drawing takes the width and line style last chosen
   for its tool.
 - **Colours.** A new drawing is cyan in Dark and white in Mono, and keeps its

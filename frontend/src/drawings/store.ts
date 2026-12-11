@@ -24,14 +24,6 @@ export interface DrawingStyle {
   fillOpacity?: number; // boxes: 0 to 1
 }
 
-/**
- * Which price space a drawing is straight in. 'chart' (the default) follows the
- * chart's scale, as TradingView does; 'log' and 'linear' keep it straight in that
- * space, so it is drawn as a curve when the chart is in the other one.
- */
-export const SCALE_LINKS = ['chart', 'log', 'linear'] as const;
-export type ScaleLink = (typeof SCALE_LINKS)[number];
-
 /** Trend lines: past which end the line continues. Horizontal lines: 'right' is a ray. */
 export const EXTENDS = ['none', 'left', 'right', 'both'] as const;
 export type Extend = (typeof EXTENDS)[number];
@@ -41,7 +33,6 @@ interface Common {
   style?: DrawingStyle;
   hidden?: boolean;
   locked?: boolean;
-  scale?: ScaleLink;
 }
 
 export type Drawing =
@@ -104,8 +95,9 @@ export function parseStyle(raw: unknown): DrawingStyle | undefined {
 
 /** A well-formed drawing with its optional fields checked: a bad value falls back to the default. */
 function clean(item: Drawing): Drawing {
-  const { style, hidden, locked, scale, ...rest } = item;
+  const { style, hidden, locked, ...rest } = item;
   const out: Record<string, unknown> = { ...rest };
+  delete out.scale; // the scale link, removed (owner, 2026-12-10): all follow the chart
   delete out.extend;
   delete out.time;
   delete out.dates;
@@ -113,7 +105,6 @@ function clean(item: Drawing): Drawing {
   if (parsed) out.style = parsed;
   if (hidden === true) out.hidden = true;
   if (locked === true) out.locked = true;
-  if (SCALE_LINKS.includes(scale as ScaleLink) && scale !== 'chart') out.scale = scale;
   if (item.kind === 'line' && EXTENDS.includes(item.extend as Extend) && item.extend !== 'none') {
     out.extend = item.extend;
   }

@@ -42,7 +42,6 @@ import {
   type DrawingKind,
 } from './store';
 import { resolveStyle, startStyle } from './style';
-import { spaceOf } from './trend';
 
 export type ToolName = 'select' | DrawingKind;
 
@@ -455,8 +454,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
           shift === 0
             ? null
             : (time: number): number => indexToTime(bars, step, timeToIndex(bars, step, time) + shift);
-        const space = spaceOf(drag.original.scale, this.isLog());
-        const shiftPrice = priceShift(space, drag.price, point.price);
+        const shiftPrice = priceShift(this.isLog() ? 'log' : 'linear', drag.price, point.price);
         this.replace(drag.id, () => moveDrawing(drag.original, shiftTime, shiftPrice, step));
       }
     } else {

@@ -1,5 +1,5 @@
 // Trend line: between two (time, price) anchors, optionally extended past either
-// end, straight in the chart's price space or in the one it is linked to.
+// end, straight on screen in either price scale.
 
 import { place, type Tool } from './geometry';
 import type { Drawing } from './store';

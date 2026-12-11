@@ -1,4 +1,4 @@
-// Editing drawings (PLAN.md F2): moving whole, extending, the scale link, saved fields.
+// Editing drawings (PLAN.md F2): moving whole, extending, saved fields.
 
 import { describe, expect, it } from 'vitest';
 import type { Bar } from '../api/client';
@@ -9,7 +9,7 @@ import { moveDrawing, priceShift } from './move';
 import { parseDrawings, type Drawing } from './store';
 import { dashFor, resolveStyle, startStyle, withStyle } from './style';
 import { textOn } from '../theme';
-import { interpolate, spaceOf, trendPath } from './trend';
+import { trendPath } from './trend';
 
 const HOUR = 3600;
 const STEP = fixedStep(HOUR);
@@ -67,47 +67,10 @@ describe('trend line path', () => {
     ]);
   });
 
-  it('linked to log: a curve on a linear chart through the geometric midpoint', () => {
-    const runs = trendPath(line([0, 10], [10, 1000], { scale: 'log' }), linear);
-    expect(runs).toHaveLength(1);
-    const middle = runs[0]!.find((point) => point.x === 52)!; // samples every 4 px
-    expect(200 - middle.y).toBeCloseTo(10 * 100 ** 0.52, 6);
-    expect(runs[0]!.at(-1)).toEqual({ x: 100, y: -800 }); // ends on the anchor
-  });
-
-  it('linked to linear: a curve on a log chart through the arithmetic midpoint', () => {
-    const runs = trendPath(line([0, 10], [10, 1000], { scale: 'linear' }), logView);
-    const middle = runs[0]!.find((point) => point.x === 52)!;
-    expect(middle.y).toBeCloseTo(200 - 50 * Math.log10(10 + 990 * 0.52), 6);
-  });
-
-  it('linked to linear on a log chart: the extension stops where the price reaches zero', () => {
-    const runs = trendPath(line([10, 100], [20, 50], { scale: 'linear', extend: 'both' }), logView);
-    expect(runs).toHaveLength(1);
-    // Going right the price falls by 5 per bar and reaches 0 at 30 bars (x = 300).
-    expect(runs[0]![0]!.x).toBe(-10);
-    const last = runs[0]!.at(-1)!.x;
-    expect(last).toBeLessThan(300);
-    expect(last).toBeGreaterThan(290);
-  });
-
-  it('hit-tests the extension and the curve', () => {
+  it('hit-tests the extension', () => {
     const extended = line([2, 10], [10, 90], { extend: 'right' });
     expect(lineTool.hit(extended, linear, { x: 200, y: 10 })).toBe(true); // price 190 at x 200
     expect(lineTool.hit(line([2, 10], [10, 90]), linear, { x: 200, y: 10 })).toBe(false);
-    const curve = line([0, 10], [10, 1000], { scale: 'log' });
-    const y = 200 - 10 * 100 ** 0.5;
-    expect(lineTool.hit(curve, linear, { x: 50, y })).toBe(true);
-    expect(lineTool.hit(curve, linear, { x: 50, y: 200 - 505 })).toBe(false); // the straight midpoint
-  });
-
-  it('picks the space and interpolates in it', () => {
-    expect(spaceOf(undefined, true)).toBe('log');
-    expect(spaceOf('chart', false)).toBe('linear');
-    expect(spaceOf('log', false)).toBe('log');
-    expect(interpolate(10, 1000, 0.5, 'log')).toBeCloseTo(100, 9);
-    expect(interpolate(10, 1000, 0.5, 'linear')).toBe(505);
-    expect(interpolate(-5, 10, 0.5, 'log')).toBe(2.5); // no log of a negative price
   });
 });
 
@@ -233,7 +196,7 @@ describe('saved drawings', () => {
       { id: '5', kind: 'box', a: { time: 1, price: 2 }, b: { time: 3, price: 4 }, extend: 'both' },
     ];
     expect(parseDrawings(saved)).toEqual([
-      saved[0],
+      { ...saved[0], scale: undefined }, // the old scale link is dropped
       { id: '2', kind: 'line', a: { time: 1, price: 2 }, b: { time: 3, price: 4 } },
       saved[2],
       { id: '4', kind: 'hline', price: 5 },

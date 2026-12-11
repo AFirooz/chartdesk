@@ -2,14 +2,7 @@
 // Changes apply to the chart as they are made.
 
 import { LINE_STYLES } from '../indicators/common';
-import {
-  EXTENDS,
-  LINE_WIDTHS,
-  SCALE_LINKS,
-  type Drawing,
-  type Extend,
-  type ScaleLink,
-} from '../drawings/store';
+import { EXTENDS, LINE_WIDTHS, type Drawing, type Extend } from '../drawings/store';
 import { LINE_STYLE_LABELS, resolveStyle, withStyle } from '../drawings/style';
 import { checkbox, colorInput, integerInput, labelled, modal, section, select } from './controls';
 
@@ -25,12 +18,6 @@ export const EXTEND_LABELS: Record<Extend, string> = {
   left: 'Extend left',
   right: 'Extend right',
   both: 'Extend both ways',
-};
-
-export const SCALE_LABELS: Record<ScaleLink, string> = {
-  chart: 'Follow chart',
-  log: 'Straight in log',
-  linear: 'Straight in linear',
 };
 
 export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) => void): void {
@@ -80,11 +67,6 @@ export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) 
         'Extend',
         select(EXTENDS, line.extend ?? 'none', (extend) => set({ ...(drawing as typeof line), extend }),
           (e) => EXTEND_LABELS[e]),
-      ),
-      labelled(
-        'Scale link',
-        select(SCALE_LINKS, line.scale ?? 'chart', (scale) => set({ ...drawing, scale }),
-          (s) => SCALE_LABELS[s]),
       ),
     );
   } else if (drawing.kind === 'hline') {

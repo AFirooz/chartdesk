@@ -1,14 +1,14 @@
 // The small bar shown at the top of the chart while a drawing is selected: colour,
-// width, line style, extend, scale link, lock, hide, settings, delete.
+// width, line style, extend, lock, hide, settings, delete.
 //
 // Controls are built once per selected drawing and then only synced, so a colour
 // picker stays open while its changes are applied.
 
 import { LINE_STYLES } from '../indicators/common';
-import { EXTENDS, LINE_WIDTHS, SCALE_LINKS, type Drawing } from '../drawings/store';
+import { EXTENDS, LINE_WIDTHS, type Drawing } from '../drawings/store';
 import { LINE_STYLE_LABELS, resolveStyle, withStyle } from '../drawings/style';
 import { colorInput, select, setSelected } from './controls';
-import { EXTEND_LABELS, SCALE_LABELS } from './drawing-dialog';
+import { EXTEND_LABELS } from './drawing-dialog';
 import { iconButton, setIcon } from './icons';
 
 export interface DrawingBarActions {
@@ -82,12 +82,7 @@ export class DrawingBar {
       }, (e) => EXTEND_LABELS[e]);
       extend.title = 'Extend';
       this.syncs.push((d) => d.kind === 'line' && setSelected(extend, EXTENDS, d.extend ?? 'none'));
-      const scale = select(SCALE_LINKS, drawing.scale ?? 'chart', (value) => {
-        update({ ...this.current, scale: value === 'chart' ? undefined : value });
-      }, (s) => SCALE_LABELS[s]);
-      scale.title = 'Scale link: which price scale the line is straight in';
-      this.syncs.push((d) => setSelected(scale, SCALE_LINKS, d.scale ?? 'chart'));
-      items.push(extend, scale);
+      items.push(extend);
     }
 
     if (drawing.kind === 'hline') {
