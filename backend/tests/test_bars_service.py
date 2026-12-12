@@ -6,6 +6,7 @@ from backend.core.models import AssetClass, Bar, Timeframe
 from backend.core.registry import Registry
 from backend.services.bars import (
     BarsService,
+    Series,
     aggregate,
     base_timeframe,
     bucket_end,
@@ -111,12 +112,14 @@ def test_months_are_built_from_daily_bars():
 
 async def test_monthly_bars_page_on_calendar_months():
     svc = service(Counting())
-    _, months, has_more = await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.MO1, limit=5000)
+    _, months, has_more = await svc.bars(
+        Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.MO1), limit=5000
+    )
     assert not has_more
     assert months[0].time == HISTORY_START  # 2020-01-01
     assert months[-1].time == JAN  # NOW is 31 January: the current month is partial
     assert len(months) == 4 * 12 + 1
-    _, days, _ = await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.D1, limit=5000)
+    _, days, _ = await svc.bars(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.D1), limit=5000)
     january = [d for d in days if JAN <= d.time < FEB]
     assert len(january) == 31
     last = months[-1]
@@ -162,7 +165,7 @@ def service(provider) -> BarsService:
 async def test_returns_last_limit_bars_before_end():
     svc = service(Counting())
     instrument, bars, has_more = await svc.bars(
-        AssetClass.CRYPTO, "btc/usd", Timeframe.H1, limit=50
+        Series(AssetClass.CRYPTO, "btc/usd", Timeframe.H1), limit=50
     )
     assert instrument.symbol == "BTC/USD"
     assert has_more
@@ -170,28 +173,36 @@ async def test_returns_last_limit_bars_before_end():
     assert bars[-1].time == NOW - NOW % HOUR  # the current bar
     assert [b.time for b in bars] == sorted({b.time for b in bars})
 
-    _, older, _ = await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1, bars[0].time, 50)
+    _, older, _ = await svc.bars(
+        Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1), bars[0].time, 50
+    )
     assert older[-1].time == bars[0].time - HOUR  # contiguous, no overlap
 
 
 async def test_aggregated_timeframes_page_on_whole_buckets():
     svc = service(Counting())
-    _, bars, _ = await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.H4, limit=10)
+    _, bars, _ = await svc.bars(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H4), limit=10)
     assert len(bars) == 10
     assert all(b.time % (4 * HOUR) == 0 for b in bars)
-    _, older, _ = await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.H4, bars[0].time, 10)
+    _, older, _ = await svc.bars(
+        Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H4), bars[0].time, 10
+    )
     assert older[-1].time == bars[0].time - 4 * HOUR
 
-    _, weeks, _ = await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.W1, limit=3)
+    _, weeks, _ = await svc.bars(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.W1), limit=3)
     assert [b.time for b in weeks] == [MONDAY + 14 * DAY, MONDAY + 21 * DAY, MONDAY + 28 * DAY]
 
 
 async def test_has_more_is_false_when_history_runs_out():
     svc = service(Counting())
-    _, bars, has_more = await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.D1, limit=5000)
+    _, bars, has_more = await svc.bars(
+        Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.D1), limit=5000
+    )
     assert not has_more
     assert bars[0].time == HISTORY_START
-    _, none, has_more = await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.D1, HISTORY_START)
+    _, none, has_more = await svc.bars(
+        Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.D1), HISTORY_START
+    )
     assert none == [] and not has_more
 
 
@@ -201,7 +212,9 @@ async def test_one_window_when_history_starts_inside_it():
     # where history began.
     provider = Counting()
     svc = service(provider)
-    _, months, has_more = await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.MO1, limit=1000)
+    _, months, has_more = await svc.bars(
+        Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.MO1), limit=1000
+    )
     assert not has_more and months[0].time == HISTORY_START
     ((timeframe, start, _),) = provider.calls
     assert timeframe is Timeframe.D1 and start >= NOW - 5000 * DAY - 31 * DAY
@@ -209,7 +222,7 @@ async def test_one_window_when_history_starts_inside_it():
 
 async def test_pages_back_across_market_closures():
     svc = service(WeekdaysOnly())
-    _, bars, has_more = await svc.bars(AssetClass.EQUITY, "AAPL", Timeframe.M15, limit=100)
+    _, bars, has_more = await svc.bars(Series(AssetClass.EQUITY, "AAPL", Timeframe.M15), limit=100)
     assert len(bars) == 100 and has_more  # 28 bars a day, so this spans a weekend
     assert bars[-1].time - bars[0].time > 3 * DAY
 
@@ -217,19 +230,54 @@ async def test_pages_back_across_market_closures():
 async def test_closed_bars_are_cached_and_the_current_bar_is_not():
     provider = Counting()
     svc = service(provider)
-    _, first, _ = await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1, limit=100)
+    _, first, _ = await svc.bars(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1), limit=100)
     assert len(provider.calls) == 1
 
-    _, again, _ = await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1, limit=100)
+    _, again, _ = await svc.bars(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1), limit=100)
     assert again == first
     # Only the tail that could still change is fetched again.
     ((_, start, _),) = provider.calls[1:]
     assert start >= NOW - 2 * HOUR
 
     # A range fully inside the cache costs nothing.
-    await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1, first[50].time, 20)
+    await svc.bars(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1), first[50].time, 20)
     assert len(provider.calls) == 2
 
     # Scrolling back fetches only what is older than the cache.
-    await svc.bars(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1, first[0].time, 100)
+    await svc.bars(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1), first[0].time, 100)
     assert provider.calls[2][2] <= first[0].time
+
+
+class Delayed(Counting):
+    """A feed whose newest bars are understated for a while, like a consolidated tape
+    served 16 minutes late: until a bar settles, its volume reads half."""
+
+    SETTLE = 16 * 60
+
+    def __init__(self, clock):
+        super().__init__()
+        self.clock = clock
+
+    def settled_before(self, timeframe, now):
+        return (now - self.SETTLE) // timeframe.seconds * timeframe.seconds
+
+    async def get_bars(self, instrument, timeframe, start, end):
+        bars = await super().get_bars(instrument, timeframe, start, end)
+        settled = self.settled_before(timeframe, int(self.clock()))
+        return [
+            b if b.time < settled else b.model_copy(update={"volume": b.volume / 2}) for b in bars
+        ]
+
+
+async def test_bars_the_provider_has_not_settled_are_not_cached():
+    now = [NOW]
+    provider = Delayed(lambda: now[0])
+    svc = BarsService(Registry({a: provider for a in AssetClass}), clock=lambda: now[0])
+    await svc.bars(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.M5), limit=20)
+
+    now[0] = NOW + HOUR  # every bar up to NOW has settled since
+    instrument, later, _ = await svc.bars(
+        Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.M5), limit=40
+    )
+    truth = await FakeProvider().get_bars(instrument, Timeframe.M5, later[0].time, NOW + 1)
+    assert later == truth

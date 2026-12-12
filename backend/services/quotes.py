@@ -6,7 +6,7 @@ daily bars mean: the UTC day for crypto, the session for stocks, the FX day for 
 
 from backend.core.models import AssetClass, Timeframe
 from backend.core.provider import UnknownSymbol
-from backend.services.bars import BarsService
+from backend.services.bars import BarsService, Series
 
 MAX_QUOTES = 50
 
@@ -14,7 +14,7 @@ MAX_QUOTES = 50
 async def quote(bars: BarsService, asset_class: AssetClass, symbol: str) -> dict:
     """{asset_class, symbol, last, change, change_pct, time, price_precision}. The change
     fields are null without a previous close. Raises ProviderError."""
-    instrument, found, _ = await bars.bars(asset_class, symbol, Timeframe.D1, limit=2)
+    instrument, found, _ = await bars.bars(Series(asset_class, symbol, Timeframe.D1), limit=2)
     if not found:
         raise UnknownSymbol(f"No daily bars for {instrument.symbol}.")
     last = found[-1]

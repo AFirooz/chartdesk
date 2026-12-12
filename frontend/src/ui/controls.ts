@@ -140,6 +140,21 @@ export function confirmDialog(message: string, confirm: string): Promise<boolean
   });
 }
 
+/** Something the owner has to know before going on; one button closes it. */
+export function noticeDialog(message: string): void {
+  const dialog = modal();
+  const text = document.createElement('p');
+  text.textContent = message;
+  const footer = document.createElement('footer');
+  const ok = document.createElement('button');
+  ok.textContent = 'OK';
+  ok.addEventListener('click', () => dialog.close());
+  footer.append(ok);
+  dialog.append(text, footer);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 /**
  * The footer buttons for a saved default: Reset (to the saved default, or the
  * built-in settings when none is saved), Save as default, and Forget default

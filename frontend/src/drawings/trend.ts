@@ -3,7 +3,7 @@
 // in log and linear mode alike, so toggling the scale changes the prices it passes.
 
 import { HIT_DISTANCE, distanceToSegment, type Pixel, type View } from './geometry';
-import type { Anchor, Extend } from './store';
+import type { Anchor, Extend } from './types';
 
 export type Space = 'log' | 'linear';
 

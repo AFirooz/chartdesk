@@ -1,6 +1,6 @@
 // Live updates of the last bar: the backend's stream, or polling when it fails.
 
-import { fetchBars, openStream, type AssetClass, type Bar, type Session, type Timeframe } from '../api/client';
+import { fetchBars, openStream, type Bar, type BarsKey } from '../api/client';
 import { stepOf } from './step';
 
 const POLL_MS = 5000;
@@ -40,13 +40,6 @@ export function mergeBar(bars: Bar[], bar: Bar): Merge {
 
 export type LiveMode = 'connecting' | 'live' | 'polling';
 
-export interface LiveTarget {
-  assetClass: AssetClass;
-  symbol: string;
-  timeframe: Timeframe;
-  session: Session;
-}
-
 export class LiveFeed {
   private mode?: LiveMode;
   private closeStream?: () => void;
@@ -55,7 +48,7 @@ export class LiveFeed {
   private stopped = false;
 
   constructor(
-    private readonly target: LiveTarget,
+    private readonly target: BarsKey,
     /** Time of the newest bar the chart holds. */
     private readonly lastTime: () => number | undefined,
     private readonly onBar: (bar: Bar) => void,
@@ -79,12 +72,8 @@ export class LiveFeed {
   }
 
   private connect(): void {
-    const { assetClass, symbol, timeframe, session } = this.target;
     this.closeStream = openStream(
-      assetClass,
-      symbol,
-      timeframe,
-      session,
+      this.target,
       (bar) => {
         if (this.stopped) return;
         window.clearInterval(this.pollTimer);
@@ -108,14 +97,15 @@ export class LiveFeed {
   }
 
   private async poll(): Promise<void> {
-    const { assetClass, symbol, timeframe, session } = this.target;
     const last = this.lastTime();
     // Enough bars to cover the time since the newest one, e.g. after the laptop slept.
     const behind =
-      last === undefined ? 2 : Math.ceil(stepOf(timeframe).between(last, Date.now() / 1000)) + 2;
+      last === undefined
+        ? 2
+        : Math.ceil(stepOf(this.target.timeframe).between(last, Date.now() / 1000)) + 2;
     const limit = Math.min(Math.max(behind, 2), MAX_BARS_PER_REQUEST);
     try {
-      const response = await fetchBars(assetClass, symbol, timeframe, undefined, limit, session);
+      const response = await fetchBars(this.target, { limit });
       if (this.stopped) return;
       for (const bar of response.bars) {
         if (last === undefined || bar.time >= last) this.onBar(bar);

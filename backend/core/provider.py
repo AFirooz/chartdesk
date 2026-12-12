@@ -50,3 +50,10 @@ class DataProvider(Protocol):
     def stream_bars(self, instrument: Instrument, timeframe: Timeframe) -> AsyncIterator[Bar]:
         """The current bar each time it changes. Same time = update, new time = new bar."""
         ...
+
+    def settled_before(self, timeframe: Timeframe, now: int) -> int:
+        """At instant `now`, bars with time < this are final: get_bars will return them
+        unchanged from here on, so they may be cached. Never later than the open of the
+        bar that holds `now`; earlier when the provider's newest bars are still being
+        filled in. Only called with a timeframe from native_timeframes."""
+        ...

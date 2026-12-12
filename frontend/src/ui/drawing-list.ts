@@ -2,8 +2,8 @@
 // hide, lock and delete for each, and "Delete all" at the top right. The way back to
 // a hidden drawing. (The right panel of PLAN.md F3 will hold this list.)
 
+import { kindOf } from '../drawings/kinds';
 import type { Drawing } from '../drawings/store';
-import { KIND_NAMES } from './drawing-dialog';
 import { icon, iconButton } from './icons';
 
 export interface DrawingListSource {
@@ -18,8 +18,6 @@ export interface DrawingListSource {
   /** Ask, then delete this symbol's unlocked drawings. */
   deleteAll(): void;
 }
-
-const KIND_ICONS = { line: 'line', hline: 'hline', box: 'box', frvp: 'frvp' } as const;
 
 export class DrawingList {
   readonly element = document.createElement('div');
@@ -81,7 +79,8 @@ export class DrawingList {
       const detail = [this.source.describe(drawing), drawing.showOn ? `(${drawing.showOn} only)` : '']
         .filter(Boolean)
         .join(' ');
-      name.append(icon(KIND_ICONS[drawing.kind]), `${KIND_NAMES[drawing.kind]}${detail ? ` ${detail}` : ''}`);
+      // Each kind's icon is named after it (icons.ts).
+      name.append(icon(drawing.kind), `${kindOf(drawing.kind).name}${detail ? ` ${detail}` : ''}`);
       name.addEventListener('click', () => {
         if (!drawing.hidden) this.source.select(drawing.id);
       });

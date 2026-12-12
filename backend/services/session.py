@@ -19,7 +19,7 @@ from backend.core.provider import DataProvider
 
 NEW_YORK = ZoneInfo("America/New_York")
 OPEN = time(9, 30)
-CLOSE = time(16, 0)
+CLOSE = time(16, 0)  # the bar countdown has its own copy: frontend/src/chart/countdown.ts
 HALF_HOUR = 1800
 
 

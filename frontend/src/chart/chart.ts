@@ -23,6 +23,7 @@ import {
   fetchBars,
   type AssetClass,
   type Bar,
+  type BarsKey,
   type BarsResponse,
   type Instrument,
   type Session,
@@ -30,7 +31,7 @@ import {
 } from '../api/client';
 import type { Theme } from '../theme';
 import { fitWithoutSpikes } from './autoscale';
-import { BarCache, withFresh, type BarsKey } from './bar-cache';
+import { BarCache, withFresh } from './bar-cache';
 import { LiveFeed, mergeBar, type LiveMode } from './live';
 import { formatPrice } from './price';
 import { CountdownLabel, closeTime } from './countdown';
@@ -167,22 +168,16 @@ export class Chart {
    * (stocks). Rejects with ApiError; the previous chart stays on failure. Bars kept for
    * a listed symbol draw at once, and the newest bars are fetched and merged in after.
    */
-  async show(
-    assetClass: AssetClass,
-    symbol: string,
-    timeframe: Timeframe,
-    session: Session,
-  ): Promise<Instrument> {
+  async show(key: BarsKey): Promise<Instrument> {
     const generation = ++this.generation;
     this.remember();
-    const key = { assetClass, symbol, timeframe, session };
     const kept = this.cache.get(key);
     if (kept) {
       this.display(key, kept);
       void this.refresh(generation);
       return kept.instrument;
     }
-    const response = await fetchBars(assetClass, symbol, timeframe, undefined, this.minBars, session);
+    const response = await fetchBars(key, { limit: this.minBars });
     if (generation !== this.generation) return response.instrument;
     this.display(key, response);
     return response.instrument;
@@ -205,9 +200,8 @@ export class Chart {
   /** The newest bars for kept ones just drawn; the chart stays as it is if this fails. */
   private async refresh(generation: number): Promise<void> {
     if (!this.current) return;
-    const { assetClass, symbol, timeframe, session } = this.current;
     try {
-      const fresh = await fetchBars(assetClass, symbol, timeframe, undefined, this.minBars, session);
+      const fresh = await fetchBars(this.current, { limit: this.minBars });
       const first = fresh.bars[0];
       if (generation !== this.generation || !first) return;
       this.bars = withFresh(this.bars, fresh.bars);
@@ -219,8 +213,8 @@ export class Chart {
   }
 
   private display(key: BarsKey, response: BarsResponse): void {
-    const { assetClass, timeframe, session } = key;
-    this.current = { assetClass, symbol: response.instrument.symbol, timeframe, session };
+    const { timeframe } = key;
+    this.current = { ...key, symbol: response.instrument.symbol };
     this.bars = [...response.bars]; // the live feed changes these; not the kept copy
     this.hasMore = response.has_more;
     this.crosshair = crosshairKind(timeframe);
@@ -401,11 +395,11 @@ export class Chart {
     const oldest = this.bars[0];
     if (!this.current || !oldest || !this.hasMore || this.loadingOlder) return;
     const generation = this.generation;
-    const { assetClass, symbol, timeframe, session } = this.current;
+    const current = this.current;
     this.loadingOlder = true;
     let loaded = false;
     try {
-      const response = await fetchBars(assetClass, symbol, timeframe, oldest.time, undefined, session);
+      const response = await fetchBars(current, { end: oldest.time });
       if (generation !== this.generation) return;
       // Only bars before the first one: fresh bars merged in meanwhile may reach further back.
       const first = this.bars[0]?.time ?? Infinity;

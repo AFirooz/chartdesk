@@ -1,5 +1,6 @@
 """The contract every provider must pass. Add a provider by adding one Case."""
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -140,3 +141,11 @@ async def test_unknown_symbol(case: Case):
     missing = case.instrument.model_copy(update={"symbol": "NOPE/NOPE"})
     with pytest.raises(UnknownSymbol):
         await provider.get_bars(missing, case.timeframe, START, START + 60)
+
+
+async def test_only_bars_before_the_current_one_count_as_settled(case: Case):
+    provider, _ = case.build("ok")
+    now = int(time.time())
+    settled = provider.settled_before(case.timeframe, now)
+    assert settled <= now - now % case.timeframe.seconds
+    assert settled > now - 3600  # and not much is held back

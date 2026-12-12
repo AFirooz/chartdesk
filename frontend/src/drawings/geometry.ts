@@ -2,7 +2,7 @@
 
 import type { Bar } from '../api/client';
 import type { Step } from '../chart/step';
-import type { Anchor } from './store';
+import type { Anchor } from './types';
 
 /** What a tool needs to turn data coordinates into pixels. null = cannot be placed. */
 export interface View {
@@ -31,6 +31,8 @@ export interface Tool<D> {
   moveHandle(drawing: D, handle: number, to: Anchor, step: Step): D;
   hit(drawing: D, view: View, at: Pixel): boolean;
   draw(context: CanvasRenderingContext2D, drawing: D, view: View): void;
+  /** The symbol changed: drop whatever was kept for the old one. */
+  reset?(): void;
 }
 
 export const HIT_DISTANCE = 6; // pixels

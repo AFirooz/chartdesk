@@ -2,9 +2,10 @@
 // end, straight on screen in either price scale.
 
 import { place, type Tool } from './geometry';
-import type { Drawing } from './store';
+import { shiftAnchor, type Kind } from './kind';
 import { applyStroke, resolveStyle } from './style';
 import { hitPath, trendPath } from './trend';
+import { EXTENDS, isAnchor, type Drawing } from './types';
 
 type Line = Extract<Drawing, { kind: 'line' }>;
 
@@ -28,4 +29,17 @@ export const lineTool: Tool<Line> = {
     }
     context.setLineDash([]);
   },
+};
+
+export const lineKind: Kind<Line> = {
+  name: 'Trend line',
+  settings: ['style', 'extend'],
+  optional: ['extend'],
+  wellFormed: (item) => isAnchor(item.a) && isAnchor(item.b),
+  options: (item) =>
+    item.extend !== undefined && EXTENDS.includes(item.extend) && item.extend !== 'none'
+      ? { extend: item.extend }
+      : {},
+  move: (line, shift) => ({ ...line, a: shiftAnchor(line.a, shift), b: shiftAnchor(line.b, shift) }),
+  tool: () => lineTool,
 };

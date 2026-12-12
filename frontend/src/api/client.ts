@@ -39,6 +39,21 @@ export interface Instrument {
  */
 export type Session = 'regular' | 'extended';
 
+/** One symbol of one asset class. */
+export interface SymbolRef {
+  assetClass: AssetClass;
+  symbol: string;
+}
+
+/** "crypto:BTC/USD": how the API and the saved state name a symbol. */
+export const symbolKey = ({ assetClass, symbol }: SymbolRef): string => `${assetClass}:${symbol}`;
+
+/** Which bars: a symbol on a timeframe, with or without extended hours. */
+export interface BarsKey extends SymbolRef {
+  timeframe: Timeframe;
+  session: Session;
+}
+
 export interface Bar {
   time: number; // bar open, UTC epoch seconds
   open: number;
@@ -97,24 +112,28 @@ export class ApiError extends Error {
   }
 }
 
-function get<T>(
-  path: string,
-  params: Record<string, string | number | undefined>,
-  signal?: AbortSignal,
-): Promise<T> {
+type Params = Record<string, string | number | undefined>;
+
+function get<T>(path: string, params: Params, signal?: AbortSignal): Promise<T> {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) query.set(key, String(value));
   }
-  return getQuery(path, query, signal);
+  return request(`${path}?${query}`, { signal });
 }
 
-async function getQuery<T>(path: string, query: URLSearchParams, signal?: AbortSignal): Promise<T> {
+/** Send JSON; the endpoints that take a body answer with none. */
+function send(method: 'PATCH' | 'PUT', path: string, body: string, keepalive = false): Promise<void> {
+  return request(path, { method, headers: { 'Content-Type': 'application/json' }, body, keepalive });
+}
+
+/** Every call to /api goes through here: failures become an ApiError with the backend's code. */
+async function request<T>(path: string, init: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/api/${path}?${query}`, { signal });
+    response = await fetch(`/api/${path}`, init);
   } catch (cause) {
-    if (signal?.aborted) throw cause;
+    if (init.signal?.aborted) throw cause;
     throw new ApiError('offline', 'The backend is not reachable. Is `make dev` running?');
   }
   const body = await response.json().catch(() => null);
@@ -139,46 +158,69 @@ export function searchInstruments(
   return get('instruments', { asset_class: assetClass, q }, signal);
 }
 
+/** Up to `limit` bars before `end` (the newest ones without it). */
 export function fetchBars(
-  assetClass: AssetClass,
-  symbol: string,
-  timeframe: Timeframe,
-  end?: number,
-  limit?: number,
-  session: Session = 'extended',
+  { assetClass, symbol, timeframe, session }: BarsKey,
+  page: { end?: number; limit?: number } = {},
 ): Promise<BarsResponse> {
-  return get('bars', { asset_class: assetClass, symbol, timeframe, end, limit, session });
+  return get('bars', { asset_class: assetClass, symbol, timeframe, session, ...page });
 }
 
 /** One quote per item, in the same order. */
-export function fetchQuotes(
-  items: readonly { assetClass: AssetClass; symbol: string }[],
-  signal?: AbortSignal,
-): Promise<Quote[]> {
+export function fetchQuotes(items: readonly SymbolRef[], signal?: AbortSignal): Promise<Quote[]> {
   const query = new URLSearchParams();
-  for (const item of items) query.append('items', `${item.assetClass}:${item.symbol}`);
-  return getQuery('quotes', query, signal);
+  for (const item of items) query.append('items', symbolKey(item));
+  return request(`quotes?${query}`, { signal });
 }
 
 /** Volume by price for start <= time < end. `valueArea` is a share: 0.7 for 70%. */
 export function fetchVolumeProfile(
-  assetClass: AssetClass,
-  symbol: string,
-  start: number,
-  end: number,
-  rows: number,
-  valueArea: number,
-  session: Session = 'extended',
+  { assetClass, symbol, session }: SymbolRef & { session: Session },
+  range: { start: number; end: number; rows: number; valueArea: number },
 ): Promise<VolumeProfile> {
   return get('volume-profile', {
     asset_class: assetClass,
     symbol,
-    start,
-    end,
-    rows,
-    value_area: valueArea,
+    start: range.start,
+    end: range.end,
+    rows: range.rows,
+    value_area: range.valueArea,
     session,
   });
+}
+
+// --- saved files: the workspace (data/workspace.json) and the owner's settings (data/user.json)
+
+export type SavedFileName = 'workspace' | 'user';
+
+export interface SavedFile {
+  version: 1;
+  entries: Record<string, unknown>;
+}
+
+const KEEPALIVE_LIMIT = 60_000; // browsers refuse larger keepalive bodies
+
+/** The whole file. ApiError `not_configured` when the backend runs without one. */
+export function fetchSavedFile(name: SavedFileName, signal?: AbortSignal): Promise<SavedFile> {
+  return request(name, { signal });
+}
+
+/**
+ * Set these keys in the file; a null value removes its key. With `leaving`, the request
+ * is allowed to finish after the page has gone (when it is small enough for that).
+ */
+export function patchSavedFile(
+  name: SavedFileName,
+  entries: Record<string, unknown>,
+  leaving = false,
+): Promise<void> {
+  const body = JSON.stringify({ entries });
+  return send('PATCH', name, body, leaving && body.length < KEEPALIVE_LIMIT);
+}
+
+/** Replace the whole workspace file (import); the backend keeps the old one as a backup. */
+export function replaceWorkspace(file: SavedFile): Promise<void> {
+  return send('PUT', 'workspace', JSON.stringify(file));
 }
 
 type StreamMessage =
@@ -190,10 +232,7 @@ type StreamMessage =
  * called once if the stream fails or closes, never after the returned close function.
  */
 export function openStream(
-  assetClass: AssetClass,
-  symbol: string,
-  timeframe: Timeframe,
-  session: Session,
+  { assetClass, symbol, timeframe, session }: BarsKey,
   onBar: (bar: Bar) => void,
   onEnd: (error: ApiError) => void,
 ): () => void {

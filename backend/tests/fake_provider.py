@@ -126,6 +126,9 @@ class FakeProvider:
             for t in range(first, last, step)
         ]
 
+    def settled_before(self, timeframe: Timeframe, now: int) -> int:
+        return now - now % timeframe.seconds  # every bar but the current one
+
     async def stream_bars(self, instrument: Instrument, timeframe: Timeframe) -> AsyncIterator[Bar]:
         step = timeframe.seconds
         while True:

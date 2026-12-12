@@ -24,23 +24,32 @@ import os
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
-from datetime import UTC, datetime
-from typing import Any
+from datetime import date, datetime
+from typing import Any, NoReturn
 from zoneinfo import ZoneInfo
 
 import httpx
 import websockets
 
+from backend.core.combine import combine
 from backend.core.models import AssetClass, Bar, Instrument, Timeframe
 from backend.core.provider import (
     ProviderAuthError,
     ProviderError,
     ProviderNotConfigured,
-    ProviderRateLimited,
     ProviderUnavailable,
     UnknownSymbol,
 )
-from backend.providers.common import BarBuilder, parse_time
+from backend.providers.common import (
+    BarBuilder,
+    DayScale,
+    Retry,
+    error_text,
+    get_json,
+    iso_time,
+    parse_time,
+    raise_if_retryable,
+)
 
 DATA_URL = "https://data.alpaca.markets"
 # Paper and live accounts have different keys and hosts; assets are the same on both.
@@ -52,7 +61,6 @@ REQUESTS_PER_MINUTE = 190  # free plan: 200 a minute; a little headroom
 # about 190 bars), so long ranges are split into chunks fetched side by side. Ten days
 # of 04:00-20:00 trading is under 10,000 minutes: usually one page per chunk.
 CHUNK_SECONDS = 10 * 86_400
-ATTEMPTS = 3
 SIP_DELAY = 16 * 60  # SIP queries must end 15+ minutes ago; one minute of margin
 ASSETS_TTL = 86_400
 RECONNECTS = 4  # connection attempts in a row before the stream gives up
@@ -65,11 +73,12 @@ TIMEFRAMES = {
     Timeframe.H1: "1Hour",
     Timeframe.D1: "1Day",
 }
+AUTH_MESSAGE = (
+    "Alpaca rejected the API keys. Check ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY in .env."
+)
 # Stream error codes from the docs' table.
 STREAM_ERRORS: dict[int, Callable[[str], ProviderError]] = {
-    402: lambda _: ProviderAuthError(
-        "Alpaca rejected the API keys. Check ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY in .env."
-    ),
+    402: lambda _: ProviderAuthError(AUTH_MESSAGE),
     405: lambda _: ProviderUnavailable("Alpaca's free plan streams at most 30 symbols at once."),
     406: lambda _: ProviderUnavailable(
         "Alpaca's free plan allows one live connection, and another app is using it."
@@ -96,40 +105,19 @@ def day_bucket(t: float) -> int:
     return calendar.timegm(datetime.fromtimestamp(t, NY).date().timetuple())
 
 
-def _real(x: int, timeframe: Timeframe) -> int:
-    """A time in this provider's daily-bar scale, as a real instant (New York midnight)."""
-    if timeframe is not Timeframe.D1:
-        return x
-    day = x - x % 86_400
-    date = datetime.fromtimestamp(day, UTC).date()
-    ny_midnight = datetime(date.year, date.month, date.day, tzinfo=NY).timestamp()
-    return int(ny_midnight) + x - day
+def _day_open(day: date) -> float:
+    """When the day shown on `day` opens: midnight New York."""
+    return datetime(day.year, day.month, day.day, tzinfo=NY).timestamp()
 
 
-def _bucket(t: float, timeframe: Timeframe) -> int:
-    if timeframe is Timeframe.D1:
-        return day_bucket(t)
-    return int(t) - int(t) % timeframe.seconds
+_DAYS = DayScale(label=day_bucket, opens=_day_open)
+_bucket = _DAYS.bucket
+_real = _DAYS.real
 
 
-def _iso(t: int) -> str:
-    return datetime.fromtimestamp(t, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _combine(bars: list[Bar], timeframe: Timeframe) -> list[Bar]:
-    """Minute bars into `timeframe` bars (the stitched recent stretch only)."""
-    out: list[Bar] = []
-    for bar in bars:
-        start = _bucket(bar.time, timeframe)
-        if out and out[-1].time == start:
-            last = out[-1]
-            last.high = max(last.high, bar.high)
-            last.low = min(last.low, bar.low)
-            last.close = bar.close
-            last.volume += bar.volume
-        else:
-            out.append(bar.model_copy(update={"time": start}))
-    return out
+def _sip_end(now: int) -> int:
+    """The newest minute the free plan's SIP queries may reach."""
+    return (now - SIP_DELAY) // 60 * 60
 
 
 class AlpacaProvider:
@@ -150,13 +138,10 @@ class AlpacaProvider:
         retry_delay: float = 0.5,
         stream_linger: float = STREAM_LINGER,
     ):
-        self._key_id = key_id
-        self._secret = secret
         # The keys travel only in these headers and the stream's auth message.
         headers = {"APCA-API-KEY-ID": key_id, "APCA-API-SECRET-KEY": secret}
         self._client = client or httpx.AsyncClient(timeout=20)
         self._client.headers.update(headers)
-        self._connect = connect
         self._clock = clock
         self._requests_per_minute = requests_per_minute
         self._retry_delay = retry_delay
@@ -164,7 +149,8 @@ class AlpacaProvider:
         self._sent: collections.deque[float] = collections.deque()  # request times, last 60 s
         self._instruments: dict[str, Instrument] = {}
         self._instruments_at = 0.0
-        self._feed = _TradeFeed(self, stream_linger)
+        auth = {"action": "auth", "key": key_id, "secret": secret}
+        self._feed = _TradeFeed(connect, auth, retry_delay, stream_linger)
 
     @classmethod
     def from_env(cls) -> "AlpacaProvider":
@@ -214,8 +200,8 @@ class AlpacaProvider:
         if symbol not in await self._load_instruments():
             # Alpaca answers an unknown symbol with an empty list, not an error.
             raise UnknownSymbol(f"Alpaca has no symbol {symbol}.")
-        sip_end = (now - SIP_DELAY) // 60 * 60
-        boundary = _bucket(sip_end, timeframe)  # bars from here on are not final on SIP
+        sip_end = _sip_end(now)
+        boundary = self.settled_before(timeframe, now)  # bars from here on are stitched
         out: list[Bar] = []
         if start < boundary:
             out += await self._bars(symbol, timeframe, "sip", start, min(end, boundary))
@@ -224,8 +210,14 @@ class AlpacaProvider:
             first = _real(boundary, timeframe)
             minutes = await self._bars(symbol, Timeframe.M1, "sip", first, sip_end)
             minutes += await self._bars(symbol, Timeframe.M1, "iex", sip_end, now + 1)
-            out += [b for b in _combine(minutes, timeframe) if start <= b.time < end]
+            bars = combine(minutes, lambda t: _bucket(t, timeframe))
+            out += [b for b in bars if start <= b.time < end]
         return out
+
+    def settled_before(self, timeframe: Timeframe, now: int) -> int:
+        # The bar that holds the SIP cut-off, and anything newer, is partly IEX: its
+        # volume is understated until SIP serves all of it.
+        return _bucket(_sip_end(now), timeframe)
 
     async def stream_bars(self, instrument: Instrument, timeframe: Timeframe) -> AsyncIterator[Bar]:
         trades = self._feed.join(instrument.symbol)
@@ -280,8 +272,8 @@ class AlpacaProvider:
         """One request range [lo, hi) of real time, following page tokens."""
         params: dict[str, Any] = {
             "timeframe": TIMEFRAMES[timeframe],
-            "start": _iso(lo),
-            "end": _iso(hi - 1),  # Alpaca's end is inclusive
+            "start": iso_time(lo),
+            "end": iso_time(hi - 1),  # Alpaca's end is inclusive
             "limit": PAGE_SIZE,
             "adjustment": "split",
             "feed": feed,
@@ -321,10 +313,7 @@ class AlpacaProvider:
             except ProviderAuthError:
                 continue  # keys for the other account type
         if assets is None:
-            raise ProviderAuthError(
-                "Alpaca rejected the API keys. Check ALPACA_API_KEY_ID and "
-                "ALPACA_API_SECRET_KEY in .env."
-            )
+            raise ProviderAuthError(AUTH_MESSAGE)
         self._instruments = {
             a["symbol"]: Instrument(
                 symbol=a["symbol"],
@@ -352,41 +341,25 @@ class AlpacaProvider:
             self._sent.append(loop.time())
 
     async def _get(self, url: str, params: dict, symbol: str = "") -> Any:
-        error: Exception = ProviderUnavailable("Alpaca request failed.")
-        for attempt in range(ATTEMPTS):
-            if attempt:
-                await asyncio.sleep(self._retry_delay * 2 ** (attempt - 1))
-            await self._throttle()
-            try:
-                response = await self._client.get(url, params=params)
-            except httpx.HTTPError as exc:
-                error = ProviderUnavailable(f"Alpaca is unreachable: {type(exc).__name__}.")
-                continue
+        def fail(response: httpx.Response) -> NoReturn:
             status = response.status_code
-            if status == 200:
-                return response.json()
-            message = _message(response)
+            message = error_text(response, "message")
             if status == 401 or (status == 403 and "subscription" not in message):
-                raise ProviderAuthError(
-                    "Alpaca rejected the API keys. Check ALPACA_API_KEY_ID and "
-                    "ALPACA_API_SECRET_KEY in .env."
-                )
+                raise ProviderAuthError(AUTH_MESSAGE)
             if status == 404 or (status in (400, 422) and "symbol" in message.lower()):
                 raise UnknownSymbol(f"Alpaca has no symbol {symbol}.")
-            if status == 429:
-                error = ProviderRateLimited("Alpaca rate limit reached. Try again shortly.")
-            elif status >= 500:
-                error = ProviderUnavailable(f"Alpaca returned HTTP {status}.")
-            else:
-                raise ProviderUnavailable(f"Alpaca refused the request (HTTP {status}): {message}")
-        raise error
+            raise_if_retryable("Alpaca", status)
+            raise ProviderUnavailable(f"Alpaca refused the request (HTTP {status}): {message}")
 
-
-def _message(response: httpx.Response) -> str:
-    try:
-        return str(response.json().get("message", ""))
-    except (ValueError, AttributeError):
-        return ""
+        return await get_json(
+            self._client,
+            url,
+            params,
+            name="Alpaca",
+            throttle=self._throttle,
+            retry_delay=self._retry_delay,
+            fail=fail,
+        )
 
 
 Trade = tuple[float, float, float]  # time, price, size
@@ -398,8 +371,10 @@ class _TradeFeed:
     leaves: switching symbol or timeframe then reuses it instead of racing a new
     connection against the old one's close (Alpaca answers that with 406)."""
 
-    def __init__(self, provider: AlpacaProvider, linger: float):
-        self._provider = provider
+    def __init__(self, connect: Connect, auth: dict, retry_delay: float, linger: float):
+        self._connect = connect
+        self._auth = auth  # the stream's first message; holds the keys
+        self._retry_delay = retry_delay
         self._linger = linger
         self._queues: dict[str, set[asyncio.Queue]] = {}
         self._task: asyncio.Task | None = None
@@ -449,14 +424,12 @@ class _TradeFeed:
         self._queues.clear()
 
     async def _run(self) -> None:
-        provider = self._provider
         failures = 0
         error: ProviderError = ProviderUnavailable("Alpaca live feed is unreachable.")
         while self._queues:
             try:
-                async with provider._connect(STREAM_URL) as ws:
-                    auth = {"action": "auth", "key": provider._key_id, "secret": provider._secret}
-                    await ws.send(json.dumps(auth))
+                async with self._connect(STREAM_URL) as ws:
+                    await ws.send(json.dumps(self._auth))
                     async for raw in ws:
                         for message in json.loads(raw):
                             kind = message.get("T")
@@ -470,7 +443,7 @@ class _TradeFeed:
                                     else ProviderUnavailable(f"Alpaca feed error: {msg}")
                                 )
                                 if code == 406:  # often our own previous connection closing
-                                    raise _Retry
+                                    raise Retry(error)
                                 raise error
                             if kind == "success" and message.get("msg") == "authenticated":
                                 self._ws = ws
@@ -484,7 +457,7 @@ class _TradeFeed:
             except ProviderError as exc:
                 self._fail(exc)
                 return
-            except (_Retry, OSError, websockets.WebSocketException):
+            except (Retry, OSError, websockets.WebSocketException):
                 pass  # dropped, refused or busy; reconnect below
             finally:
                 self._ws = None
@@ -492,7 +465,7 @@ class _TradeFeed:
             if failures >= RECONNECTS:
                 self._fail(error)
                 return
-            await asyncio.sleep(provider._retry_delay * 2 ** (failures - 1))
+            await asyncio.sleep(self._retry_delay * 2 ** (failures - 1))
 
 
 async def _quietly(send: Any) -> None:
@@ -500,7 +473,3 @@ async def _quietly(send: Any) -> None:
     connection's own loop sees the drop and reconnects."""
     with contextlib.suppress(Exception):
         await send
-
-
-class _Retry(Exception):
-    """A connection failure worth retrying."""

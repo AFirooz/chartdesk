@@ -2,8 +2,8 @@
 // last edit. One saved object for every symbol, so the list can mark the symbols
 // that have notes.
 
+import { symbolKey, type SymbolRef } from './api/client';
 import { load, save } from './storage';
-import type { ListedSymbol } from './watchlist';
 
 const NOTES_KEY = 'chartdesk.notes';
 const MODE_KEY = 'chartdesk.notesMode';
@@ -19,17 +19,15 @@ export interface Note {
 
 export type Notes = Readonly<Record<string, Note>>;
 
-const keyOf = (item: ListedSymbol): string => `${item.assetClass}:${item.symbol}`;
-
-export function noteFor(notes: Notes, item: ListedSymbol): Note | undefined {
-  return notes[keyOf(item)];
+export function noteFor(notes: Notes, item: SymbolRef): Note | undefined {
+  return notes[symbolKey(item)];
 }
 
 /** The new set of notes. Blank text removes the symbol's note, and its mark. */
-export function setNote(notes: Notes, item: ListedSymbol, text: string, now: number): Notes {
+export function setNote(notes: Notes, item: SymbolRef, text: string, now: number): Notes {
   const out = { ...notes };
-  if (text.trim() === '') delete out[keyOf(item)];
-  else out[keyOf(item)] = { text, edited: now };
+  if (text.trim() === '') delete out[symbolKey(item)];
+  else out[symbolKey(item)] = { text, edited: now };
   return out;
 }
 

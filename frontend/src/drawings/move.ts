@@ -3,8 +3,9 @@
 // on a log chart) and a difference in linear space.
 
 import type { Step } from '../chart/step';
+import { kindOf } from './kinds';
 import type { Space } from './trend';
-import type { Drawing } from './store';
+import type { Drawing } from './types';
 
 /** The price change the mouse made from `from` to `to`, as a function of price. */
 export function priceShift(space: Space, from: number, to: number): (price: number) => number {
@@ -24,28 +25,5 @@ export function moveDrawing(
   step: Step,
 ): Drawing {
   const time = shiftTime ?? ((value: number) => value);
-  switch (drawing.kind) {
-    case 'line':
-    case 'box':
-      return {
-        ...drawing,
-        a: { time: time(drawing.a.time), price: shiftPrice(drawing.a.price) },
-        b: { time: time(drawing.b.time), price: shiftPrice(drawing.b.price) },
-      };
-    case 'hline':
-      return {
-        ...drawing,
-        price: shiftPrice(drawing.price),
-        ...(drawing.time === undefined ? {} : { time: time(drawing.time) }),
-      };
-    case 'frvp':
-      if (!shiftTime) return drawing;
-      // The end is exclusive: move the last bar in the range, then step past it, so a
-      // range ending before a market closure still ends after its last bar.
-      return {
-        ...drawing,
-        start: time(drawing.start),
-        end: step.add(time(step.add(drawing.end, -1)), 1),
-      };
-  }
+  return kindOf(drawing.kind).move(drawing, { time, price: shiftPrice, inTime: shiftTime !== null }, step);
 }

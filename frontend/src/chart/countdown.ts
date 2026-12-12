@@ -22,7 +22,7 @@ import { stepOf } from './step';
 
 const NEW_YORK = 'America/New_York';
 const SESSION_END: Partial<Record<AssetClass, number>> = { equity: 20, fx: 17 }; // New York hour
-const REGULAR_CLOSE = 16; // New York hour, stocks
+const REGULAR_CLOSE = 16; // New York hour, stocks; the backend's CLOSE in services/session.py
 const DAY = 86_400;
 // The library's axis label height at the chart's 11 px font: the font plus 2.5/12 of it above and below.
 const LABEL_HEIGHT = 11 * (1 + 5 / 12);
@@ -92,8 +92,12 @@ export function formatCountdown(seconds: number): string {
   return `${pad(minutes)}:${pad(left % 60)}`;
 }
 
-/** Black or white text, whichever reads on the background (as the library picks it). */
-function textOn(background: string): string {
+/**
+ * Black or white text for an axis label, by the library's own rule (its weights and
+ * threshold), so this label's text matches the last-price label right above it.
+ * Not `textOn` in theme.ts, which is the app's rule for its own controls.
+ */
+function axisLabelText(background: string): string {
   const value = Number.parseInt(background.slice(1, 7), 16);
   const luma = 0.199 * ((value >> 16) & 255) + 0.687 * ((value >> 8) & 255) + 0.114 * (value & 255);
   return luma > 160 ? '#000000' : '#ffffff';
@@ -124,7 +128,7 @@ export class CountdownLabel implements ISeriesPrimitive<Time> {
           return y === undefined || y === null ? -100 : y + LABEL_HEIGHT;
         },
         text: () => formatCountdown(left() ?? 0),
-        textColor: () => textOn(bar()?.color ?? '#000000'),
+        textColor: () => axisLabelText(bar()?.color ?? '#000000'),
         backColor: () => bar()?.color ?? '#000000',
         visible: () => (left() ?? 0) > 0,
         tickVisible: () => false,

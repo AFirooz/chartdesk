@@ -8,16 +8,18 @@
 import {
   ApiError,
   fetchVolumeProfile,
-  type AssetClass,
+  symbolKey,
   type Bar,
   type Session,
+  type SymbolRef,
   type VolumeProfile,
 } from '../api/client';
 import type { Step } from '../chart/step';
 import { theme } from '../theme';
 import { HIT_DISTANCE, indexToTime, timeToIndex, type Tool, type View } from './geometry';
-import type { Drawing } from './store';
+import type { Kind } from './kind';
 import { dashFor } from './style';
+import { PROFILE_FILLS, type Drawing } from './types';
 
 export type Frvp = Extract<Drawing, { kind: 'frvp' }>;
 
@@ -73,16 +75,16 @@ export class ProfileCache {
   private readonly entries = new Map<string, Entry>();
 
   constructor(
-    private readonly symbol: () => { assetClass: AssetClass; symbol: string; session: Session } | undefined,
+    /** The symbol on the chart and its trading hours; undefined before the first bars. */
+    private readonly target: () => (SymbolRef & { session: Session }) | undefined,
     private readonly onLoad: () => void,
   ) {}
 
   get(drawing: Frvp): Entry | undefined {
-    const target = this.symbol();
+    const target = this.target();
     if (!target) return undefined;
-    const { assetClass, symbol, session } = target;
-    const key = [assetClass, symbol, session, drawing.start, drawing.end, drawing.rows, drawing.valueArea]
-      .join('|');
+    const { start, end, rows, valueArea } = drawing;
+    const key = [symbolKey(target), target.session, start, end, rows, valueArea].join('|');
     let entry = this.entries.get(drawing.id);
     if (entry?.key === key) return entry;
 
@@ -92,9 +94,7 @@ export class ProfileCache {
     const current = entry;
     current.timer = window.setTimeout(
       () => {
-        fetchVolumeProfile(
-          assetClass, symbol, drawing.start, drawing.end, drawing.rows, drawing.valueArea, session,
-        )
+        fetchVolumeProfile(target, { start, end, rows, valueArea })
           .then((profile) => {
             current.profile = profile;
             current.error = undefined;
@@ -154,6 +154,7 @@ export function createFrvpTool(profiles: ProfileCache, bars: () => Bar[]): Tool<
 
   return {
     clicks: 2,
+    reset: () => profiles.clear(),
     create: (id, [a, b], step) => {
       const count = bars().length;
       let first = Math.min(pick(a!.time, step), pick(b!.time, step));
@@ -280,3 +281,45 @@ export function createFrvpTool(profiles: ProfileCache, bars: () => Bar[]): Tool<
     },
   };
 }
+
+const isoDate = (time: number): string => new Date(time * 1000).toISOString().slice(0, 10);
+
+export const frvpKind: Kind<Frvp> = {
+  name: 'Volume profile (fixed range)',
+  settings: ['rows', 'valueArea', 'clear', 'dates'],
+  builtIn: FRVP_DEFAULTS,
+  optional: ['dates', 'clear'],
+  wellFormed: (item) =>
+    Number.isFinite(item.start) &&
+    Number.isFinite(item.end) &&
+    item.end > item.start &&
+    Number.isInteger(item.rows) &&
+    item.rows >= 1 &&
+    item.valueArea > 0 &&
+    item.valueArea <= 1,
+  options: (item) => {
+    const kept: Partial<Frvp> = {};
+    if (item.dates === true) kept.dates = true;
+    if (Array.isArray(item.clear)) {
+      const clear = PROFILE_FILLS.filter((fill) => item.clear!.includes(fill));
+      if (clear.length > 0) kept.clear = clear;
+    }
+    return kept;
+  },
+  // Sideways only. The end is exclusive: move the last bar in the range, then step past
+  // it, so a range ending before a market closure still ends after its last bar.
+  move: (drawing, shift, step) =>
+    shift.inTime
+      ? {
+          ...drawing,
+          start: shift.time(drawing.start),
+          end: step.add(shift.time(step.add(drawing.end, -1)), 1),
+        }
+      : drawing,
+  limitShift: pinShift, // a volume profile stays on the loaded bars
+  describe: (drawing) => `${isoDate(drawing.start)} to ${isoDate(drawing.end - 1)}`,
+  // The first and last bar, when the owner asked for the dates.
+  timeLabels: (drawing, step) => (drawing.dates ? [drawing.start, step.add(drawing.end, -1)] : []),
+  tool: (host) =>
+    createFrvpTool(new ProfileCache(host.context, host.redraw), () => host.context()?.bars ?? []),
+};

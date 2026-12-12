@@ -6,6 +6,7 @@ import {
   CHART_TIMEFRAMES,
   TIMEFRAME_LABELS,
   fetchAssetClasses,
+  symbolKey,
   type AssetClass,
   type AssetClassInfo,
   type ChartTimeframe,
@@ -23,10 +24,11 @@ import {
   load,
   save as store,
   storageMode,
+  storageProblem,
 } from './storage';
 import { THEMES, THEME_NAMES, applyPageTheme, setTheme, theme, type ThemeName } from './theme';
 import { Drawbar } from './ui/drawbar';
-import { confirmDialog } from './ui/controls';
+import { confirmDialog, noticeDialog } from './ui/controls';
 import { DrawingBar } from './ui/drawing-bar';
 import { openDrawingSettings } from './ui/drawing-dialog';
 import { DrawingList } from './ui/drawing-list';
@@ -52,8 +54,6 @@ interface View {
   countdown: boolean; // the time left in the current bar, under the last price
   extendedHours: boolean; // stocks: pre-market and after-hours bars too, not only 09:30-16:00
 }
-
-const symbolKey = (assetClass: AssetClass, symbol: string): string => `${assetClass}:${symbol}`;
 
 function validTimeframe(value: unknown): ChartTimeframe | undefined {
   if (value === '1m') return '5m'; // 1m left the toolbar
@@ -253,6 +253,15 @@ function importFromFile(): void {
   input.click();
 }
 
+/** The Workspace menu's tooltip: where saves go. */
+function savedWhere(): string {
+  const problem = storageProblem();
+  if (problem) return `Saved in this browser only, not in the backend's file: ${problem}`;
+  return storageMode() === 'file'
+    ? 'Saved in the workspace file on the backend (data/workspace.json by default)'
+    : 'Saved in this browser only: the backend has no workspace file';
+}
+
 const toolbar = new Toolbar(document.getElementById('toolbar')!, {
   onAddIndicator: (type) => indicators.add(type),
   onAssetClass: (assetClass) => goTo(assetClass, view.symbols[assetClass] ?? FIRST_SYMBOL[assetClass]),
@@ -272,9 +281,7 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
 },
   DEFS.map((def) => ({ value: def.type, label: def.name, alsoKnownAs: def.alsoKnownAs })),
   THEME_NAMES.map((name) => ({ value: name, label: THEMES[name].label })),
-  storageMode() === 'file'
-    ? 'Saved in the workspace file on the backend (data/workspace.json by default)'
-    : 'Saved in this browser only: the backend has no workspace file',
+  savedWhere(),
 );
 toolbar.setTheme(theme().name);
 
@@ -290,7 +297,7 @@ function keepListedBars(): void {
   const listed = panel.symbols.filter((item) => enabledClasses.includes(item.assetClass));
   chart.keepBars(
     listed.map(({ assetClass, symbol }) => {
-      const timeframe = view.timeframes[symbolKey(assetClass, symbol)] ?? view.timeframe;
+      const timeframe = view.timeframes[symbolKey({ assetClass, symbol })] ?? view.timeframe;
       return { assetClass, symbol, timeframe, session };
     }),
   );
@@ -300,7 +307,7 @@ function keepListedBars(): void {
 function goTo(assetClass: AssetClass, symbol: string): void {
   view.assetClass = assetClass;
   view.symbols[assetClass] = symbol;
-  view.timeframe = view.timeframes[symbolKey(assetClass, symbol)] ?? view.timeframe;
+  view.timeframe = view.timeframes[symbolKey({ assetClass, symbol })] ?? view.timeframe;
   void show();
 }
 
@@ -360,10 +367,16 @@ async function show(): Promise<void> {
   status('Loading…');
   try {
     const session = view.extendedHours ? 'extended' : 'regular';
-    const instrument = await chart.show(view.assetClass, symbol, view.timeframe, session);
+    const instrument = await chart.show({
+      assetClass: view.assetClass,
+      symbol,
+      timeframe: view.timeframe,
+      session,
+    });
     if (request !== latest) return;
     view.symbols[view.assetClass] = instrument.symbol;
-    view.timeframes[symbolKey(view.assetClass, instrument.symbol)] = view.timeframe;
+    view.timeframes[symbolKey({ assetClass: view.assetClass, symbol: instrument.symbol })] =
+      view.timeframe;
     indicators.setSymbol(view.assetClass, instrument.symbol);
     panel.setCurrent({ assetClass: view.assetClass, symbol: instrument.symbol });
     toolbar.setInstrument(instrument);
@@ -379,6 +392,14 @@ async function show(): Promise<void> {
 }
 
 async function start(): Promise<void> {
+  const problem = storageProblem();
+  if (problem) {
+    noticeDialog(
+      `Your saved workspace could not be read: ${problem}. ` +
+        'What you see comes from this browser, and changes made now stay in this browser: ' +
+        'they are not added to the file. Reload the page once this is fixed.',
+    );
+  }
   let classes: AssetClassInfo[];
   try {
     classes = await fetchAssetClasses();

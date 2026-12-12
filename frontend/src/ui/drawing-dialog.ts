@@ -2,22 +2,9 @@
 // Changes apply to the chart as they are made.
 
 import { LINE_STYLES } from '../indicators/common';
-import {
-  EXTENDS,
-  LINE_WIDTHS,
-  SHOW_ON,
-  type Drawing,
-  type Extend,
-  type ProfileFill,
-  type ShowOn,
-} from '../drawings/store';
-import {
-  DEFAULT_FILL_OPACITY,
-  LINE_STYLE_LABELS,
-  resolveStyle,
-  withProfileClear,
-  withStyle,
-} from '../drawings/style';
+import { kindOf } from '../drawings/kinds';
+import { LINE_WIDTHS, SHOW_ON, type Drawing, type ShowOn } from '../drawings/store';
+import { DEFAULT_FILL_OPACITY, LINE_STYLE_LABELS, LOOKS, resolveStyle, withStyle } from '../drawings/style';
 import {
   drawingDefault,
   drawingSettings,
@@ -25,20 +12,7 @@ import {
   saveDrawingDefault,
 } from '../defaults';
 import { checkbox, colorInput, defaultButtons, integerInput, labelled, modal, section, select } from './controls';
-
-export const KIND_NAMES: Record<Drawing['kind'], string> = {
-  line: 'Trend line',
-  hline: 'Horizontal line',
-  box: 'Box',
-  frvp: 'Volume profile (fixed range)',
-};
-
-export const EXTEND_LABELS: Record<Extend, string> = {
-  none: "Don't extend",
-  left: 'Extend left',
-  right: 'Extend right',
-  both: 'Extend both ways',
-};
+import { controlsOf } from './drawing-kinds';
 
 export const SHOW_ON_LABELS: Record<ShowOn, string> = {
   both: 'Log and linear scale',
@@ -54,10 +28,11 @@ export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) 
   };
   const dialog = modal();
   const heading = document.createElement('h3');
-  heading.textContent = KIND_NAMES[drawing.kind];
+  heading.textContent = kindOf(drawing.kind).name;
   dialog.append(heading);
 
-  if (drawing.kind !== 'frvp') {
+  const { look } = LOOKS[drawing.kind];
+  if (look !== 'own') {
     const style = resolveStyle(drawing);
     const part = section('Style');
     part.append(
@@ -71,8 +46,8 @@ export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) 
         select(LINE_STYLES, style.line, (line) => set(withStyle(drawing, { line })), (l) => LINE_STYLE_LABELS[l]),
       ),
     );
-    if (drawing.kind === 'box') {
-      // Transparent is opacity 0; the box keeps the opacity it had to come back to.
+    if (look === 'filled') {
+      // Transparent is opacity 0; the fill keeps the opacity it had to come back to.
       let shown = style.fillOpacity > 0 ? style.fillOpacity : DEFAULT_FILL_OPACITY;
       const opacity = integerInput(Math.round(style.fillOpacity * 100), 0, 100, (percent) => {
         if (percent > 0) shown = percent / 100;
@@ -93,66 +68,7 @@ export function openDrawingSettings(initial: Drawing, onChange: (next: Drawing) 
   }
 
   const options = section('Options');
-  if (drawing.kind === 'line') {
-    const line = drawing;
-    options.append(
-      labelled(
-        'Extend',
-        select(EXTENDS, line.extend ?? 'none', (extend) => set({ ...(drawing as typeof line), extend }),
-          (e) => EXTEND_LABELS[e]),
-      ),
-    );
-  } else if (drawing.kind === 'hline') {
-    const line = drawing;
-    const price = document.createElement('input');
-    price.type = 'number';
-    price.step = 'any';
-    price.value = String(line.price);
-    price.addEventListener('change', () => {
-      const value = Number(price.value);
-      if (Number.isFinite(value) && price.value !== '') set({ ...(drawing as typeof line), price: value });
-      else price.value = String((drawing as typeof line).price);
-    });
-    options.append(
-      labelled('Price', price),
-      labelled(
-        'Ray to the right',
-        checkbox(line.extend === 'right', (on) => {
-          const current = drawing as typeof line;
-          set({ ...current, extend: on ? 'right' : undefined });
-        }),
-      ),
-    );
-  } else if (drawing.kind === 'frvp') {
-    const frvp = drawing;
-    options.append(
-      labelled('Rows', integerInput(frvp.rows, 1, 500, (rows) => set({ ...(drawing as typeof frvp), rows }))),
-      labelled(
-        'Value area (%)',
-        integerInput(Math.round(frvp.valueArea * 100), 1, 100, (percent) =>
-          set({ ...(drawing as typeof frvp), valueArea: percent / 100 }),
-        ),
-      ),
-      ...(
-        [
-          ['box', 'Transparent box'],
-          ['outside', 'Transparent rows outside the value area'],
-          ['valueArea', 'Transparent value area rows'],
-        ] as [ProfileFill, string][]
-      ).map(([fill, label]) =>
-        labelled(
-          label,
-          checkbox(!!frvp.clear?.includes(fill), (on) =>
-            set(withProfileClear(drawing as typeof frvp, fill, on)),
-          ),
-        ),
-      ),
-      labelled(
-        'Dates on the time axis',
-        checkbox(!!frvp.dates, (on) => set({ ...(drawing as typeof frvp), dates: on || undefined })),
-      ),
-    );
-  }
+  options.append(...controlsOf(drawing.kind).dialogRows(() => drawing, set));
   options.append(
     labelled(
       'Show on',

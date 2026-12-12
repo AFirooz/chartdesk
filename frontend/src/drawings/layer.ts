@@ -19,17 +19,14 @@ import {
   type SeriesType,
   type Time,
 } from 'lightweight-charts';
-import type { AssetClass, Bar, Session, Timeframe } from '../api/client';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
 import { crosshairKind, formatCrosshair } from '../chart/time';
 import { startDrawing } from '../defaults';
 import { textOn, theme } from '../theme';
-import { boxTool } from './box';
-import { ProfileCache, createFrvpTool, pinShift } from './frvp';
 import { indexToTime, timeToIndex, type Pixel, type Tool, type View } from './geometry';
-import { hlineTool } from './hline';
-import { lineTool } from './line';
+import type { DrawingContext, ToolHost } from './kind';
+import { DRAWING_KINDS, kindOf } from './kinds';
 import { moveDrawing, priceShift } from './move';
 import {
   loadAllHidden,
@@ -47,8 +44,6 @@ import { resolveStyle } from './style';
 
 export type ToolName = 'select' | DrawingKind;
 
-type Tools = { [K in DrawingKind]: Tool<Extract<Drawing, { kind: K }>> };
-
 type Drag =
   | { mode: 'handle'; id: string; handle: number }
   // Moving the whole drawing: where the mouse went down, and the drawing then.
@@ -57,16 +52,6 @@ type Drag =
 const HANDLE_RADIUS = 4;
 const HANDLE_GRAB = 8;
 const NO_STEP = fixedStep(60); // before the first bars arrive
-
-export interface DrawingContext {
-  assetClass: AssetClass;
-  symbol: string;
-  bars: Bar[];
-  step: Step; // moves by the chart's bars
-  timeframe: Timeframe;
-  session: Session; // the volume profile counts the same trading hours as the bars
-  precision: number;
-}
 
 export class DrawingLayer implements ISeriesPrimitive<Time> {
   /** Called when the active tool changes (also back to 'select' after a drawing is placed). */
@@ -84,16 +69,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private context?: DrawingContext;
   private requestUpdate?: () => void;
   private readonly paneView: IPrimitivePaneView;
-  private readonly profiles = new ProfileCache(
-    () => this.context,
-    () => this.requestUpdate?.(),
-  );
-  private readonly tools: Tools = {
-    line: lineTool,
-    hline: hlineTool,
-    box: boxTool,
-    frvp: createFrvpTool(this.profiles, () => this.context?.bars ?? []),
-  };
+  /** Each kind's tool; give one only drawings of its own kind. */
+  private readonly tools: Record<DrawingKind, Tool<Drawing>>;
 
   constructor(
     private readonly container: HTMLElement,
@@ -108,6 +85,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         },
       }),
     };
+    const host: ToolHost = { context: () => this.context, redraw: () => this.requestUpdate?.() };
+    this.tools = Object.fromEntries(
+      DRAWING_KINDS.map((kind) => [kind, kindOf(kind).tool(host)]),
+    ) as Record<DrawingKind, Tool<Drawing>>;
     candles.attachPrimitive(this);
     container.addEventListener('mousedown', (event) => this.onMouseDown(event), true);
     window.addEventListener('mousemove', (event) => this.onMouseMove(event));
@@ -124,7 +105,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (previous?.assetClass !== next.assetClass || previous.symbol !== next.symbol) {
       this.drawings = loadDrawings(next.assetClass, next.symbol);
       this.hiddenAll = loadAllHidden(next.assetClass, next.symbol);
-      this.profiles.clear();
+      for (const tool of Object.values(this.tools)) tool.reset?.();
       this.selected = this.drag = undefined;
       this.pending = [];
       this.changed(false);
@@ -166,9 +147,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   update(next: Drawing): void {
     const previous = this.drawings.find((drawing) => drawing.id === next.id);
     if (!previous) return;
-    if (next.kind === 'hline' && next.extend === 'right' && next.time === undefined) {
-      next = { ...next, time: this.middleTime() }; // drawn before rays existed
-    }
+    next = kindOf(next.kind).edited?.(next, () => this.middleTime()) ?? next;
     if (JSON.stringify(previous.style) !== JSON.stringify(next.style)) {
       saveLastStyle(next.kind, next.style);
     }
@@ -227,12 +206,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 
   /** Short detail for lists: a horizontal line's price, a volume profile's dates. */
   describe(drawing: Drawing): string {
-    if (drawing.kind === 'hline') return formatPrice(drawing.price, this.context?.precision ?? 2);
-    if (drawing.kind === 'frvp') {
-      const date = (time: number): string => new Date(time * 1000).toISOString().slice(0, 10);
-      return `${date(drawing.start)} to ${date(drawing.end - 1)}`;
-    }
-    return '';
+    return kindOf(drawing.kind).describe?.(drawing, this.context?.precision ?? 2) ?? '';
   }
 
   // --- series primitive ------------------------------------------------------
@@ -245,18 +219,19 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     return [this.paneView];
   }
 
-  /** Price labels on the axis for horizontal lines. */
+  /** Price labels on the axis, for the kinds that have one (horizontal lines). */
   priceAxisViews(): readonly ISeriesPrimitiveAxisView[] {
     const precision = this.context?.precision ?? 2;
     return this.drawings.flatMap((drawing) => {
-      if (drawing.kind !== 'hline' || !this.isVisible(drawing)) return [];
-      const y = this.candles.priceToCoordinate(drawing.price);
+      const price = this.isVisible(drawing) ? kindOf(drawing.kind).priceLabel?.(drawing) : undefined;
+      if (price === undefined) return [];
+      const y = this.candles.priceToCoordinate(price);
       if (y === null) return [];
       const color = resolveStyle(drawing).color;
       return [
         {
           coordinate: () => y,
-          text: () => formatPrice(drawing.price, precision),
+          text: () => formatPrice(price, precision),
           textColor: () => textOn(color),
           backColor: () => color,
         },
@@ -264,15 +239,16 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     });
   }
 
-  /** Date labels on the time axis for volume profiles that ask for them: first and last bar. */
+  /** Date labels on the time axis, for the kinds that have them (volume profiles that ask for dates). */
   timeAxisViews(): readonly ISeriesPrimitiveAxisView[] {
     const context = this.context;
     if (!context) return [];
     const view = this.view();
     const kind = crosshairKind(context.timeframe);
     return this.drawings.flatMap((drawing) => {
-      if (drawing.kind !== 'frvp' || !drawing.dates || !this.isVisible(drawing)) return [];
-      return [drawing.start, context.step.add(drawing.end, -1)].flatMap((time) => {
+      if (!this.isVisible(drawing)) return [];
+      const times = kindOf(drawing.kind).timeLabels?.(drawing, context.step) ?? [];
+      return times.flatMap((time) => {
         const x = view.x(time);
         // Off-screen: no label (the axis would pin it to the edge).
         if (x === null || x < 0 || x > view.width) return [];
@@ -325,7 +301,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 
   private toolOf(kind: DrawingKind): Tool<Drawing> {
-    return this.tools[kind] as unknown as Tool<Drawing>;
+    return this.tools[kind];
   }
 
   private get step(): Step {
@@ -458,9 +434,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       if (point && this.context) {
         const { bars, step } = this.context;
         const moved = Math.round(point.logical - drag.logical);
-        // A volume profile stays on the loaded bars.
-        const shift =
-          drag.original.kind === 'frvp' ? pinShift(drag.original, bars, step, moved) : moved;
+        const { original } = drag;
+        const shift = kindOf(original.kind).limitShift?.(original, bars, step, moved) ?? moved;
         const shiftTime =
           shift === 0
             ? null

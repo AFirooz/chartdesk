@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { browserAdditions, checkWorkspaceFile } from './storage';
+import { ApiError } from './api/client';
+import { browserAdditions, checkWorkspaceFile, readProblem } from './storage';
 
 describe('moving browser state into the workspace file', () => {
   it('adds only the keys the file lacks', () => {
@@ -25,5 +26,25 @@ describe('import file check', () => {
     entries: { other: 1 },
   }])('refuses %j', (file) => {
     expect(() => checkWorkspaceFile(file)).toThrow('Not a chartdesk workspace file.');
+  });
+});
+
+describe('a saved file that could not be read at the start', () => {
+  it('is no problem when the backend runs without one', () => {
+    expect(readProblem(new ApiError('not_configured', 'No workspace file is set up.'))).toBeNull();
+  });
+
+  it('is reported with the backend\'s reason, which names the backup', () => {
+    const reason = 'cannot read workspace.json (bad JSON); fix it or restore workspace.json.bak';
+    expect(readProblem(new ApiError('workspace_error', reason))).toBe(reason);
+  });
+
+  it('is reported when the backend is down or slow', () => {
+    expect(readProblem(new ApiError('offline', 'The backend is not reachable.'))).toBe(
+      'The backend is not reachable.',
+    );
+    expect(readProblem(new DOMException('timed out', 'TimeoutError'))).toBe(
+      'The backend did not answer in time.',
+    );
   });
 });

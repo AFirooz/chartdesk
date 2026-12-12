@@ -1,8 +1,9 @@
 // Box: a rectangle between two opposite (time, price) corners.
 
 import { HIT_DISTANCE, place, type Pixel, type Tool, type View } from './geometry';
-import type { Drawing } from './store';
+import { shiftAnchor, type Kind } from './kind';
 import { applyStroke, crisp, isFillClear, resolveStyle, rgba } from './style';
+import { isAnchor, type Drawing } from './types';
 
 type Box = Extract<Drawing, { kind: 'box' }>;
 
@@ -76,4 +77,14 @@ export const boxTool: Tool<Box> = {
     context.strokeRect(x, y, width, height);
     context.setLineDash([]);
   },
+};
+
+export const boxKind: Kind<Box> = {
+  name: 'Box',
+  settings: ['style'],
+  optional: [],
+  wellFormed: (item) => isAnchor(item.a) && isAnchor(item.b),
+  options: () => ({}),
+  move: (box, shift) => ({ ...box, a: shiftAnchor(box.a, shift), b: shiftAnchor(box.b, shift) }),
+  tool: () => boxTool,
 };

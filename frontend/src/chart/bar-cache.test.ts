@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Bar, BarsResponse, Instrument } from '../api/client';
-import { BarCache, withFresh, type BarsKey } from './bar-cache';
+import type { Bar, BarsKey, BarsResponse, Instrument } from '../api/client';
+import { BarCache, withFresh } from './bar-cache';
 
 const bar = (time: number, close = 1): Bar => ({ time, open: 1, high: 2, low: 0, close, volume: 1 });
 const key = (symbol: string): BarsKey => ({ assetClass: 'crypto', symbol, timeframe: '1h', session: 'regular' });
@@ -32,7 +32,7 @@ describe('BarCache', () => {
   it('fetches the listed symbols one at a time and drops the unlisted', async () => {
     const asked: string[] = [];
     let inFlight = 0;
-    const cache = new BarCache(async (_class, symbol) => {
+    const cache = new BarCache(async ({ symbol }) => {
       asked.push(symbol);
       expect(++inFlight).toBe(1);
       await Promise.resolve();
@@ -51,7 +51,7 @@ describe('BarCache', () => {
   });
 
   it('keeps only listed keys, the newest 5000 bars, and skips failures', async () => {
-    const cache = new BarCache(async (_class, symbol) => {
+    const cache = new BarCache(async ({ symbol }) => {
       if (symbol === 'BAD') throw new Error('no');
       return response(symbol, []);
     });

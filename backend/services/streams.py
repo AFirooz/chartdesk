@@ -5,14 +5,12 @@ last one leaves."""
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from backend.core.models import AssetClass, Bar, Timeframe
+from backend.core.models import Bar
 from backend.core.provider import ProviderError, ProviderUnavailable
 from backend.services import session
-from backend.services.bars import BarsService
-
-_Key = tuple[AssetClass, str, Timeframe, bool]
+from backend.services.bars import BarsService, Series
 
 
 class Subscriber:
@@ -55,20 +53,19 @@ class _Feed:
 class StreamHub:
     def __init__(self, bars: BarsService):
         self._bars = bars
-        self._feeds: dict[_Key, _Feed] = {}
+        self._feeds: dict[Series, _Feed] = {}
 
     def active(self) -> int:
         """Number of open upstream streams (for tests)."""
         return len(self._feeds)
 
     @asynccontextmanager
-    async def subscribe(
-        self, asset_class: AssetClass, symbol: str, timeframe: Timeframe, regular: bool = False
-    ) -> AsyncIterator[Subscriber]:
-        instrument = await self._bars.instrument(asset_class, symbol)  # UnknownSymbol early
+    async def subscribe(self, series: Series) -> AsyncIterator[Subscriber]:
+        # UnknownSymbol early
+        instrument = await self._bars.instrument(series.asset_class, series.symbol)
         # One feed for both when hiding extended hours changes nothing.
-        regular = regular and session.applies(instrument, timeframe)
-        key = (asset_class, instrument.symbol, timeframe, regular)
+        regular = series.regular and session.applies(instrument, series.timeframe)
+        key = replace(series, symbol=instrument.symbol, regular=regular)
         feed = self._feeds.get(key)
         if feed is None:
             feed = self._feeds[key] = _Feed()
@@ -86,10 +83,10 @@ class StreamHub:
                 assert feed.task
                 feed.task.cancel()
 
-    async def _run(self, key: _Key, feed: _Feed) -> None:
+    async def _run(self, key: Series, feed: _Feed) -> None:
         error: ProviderError
         try:
-            async for bar in self._bars.stream(*key):
+            async for bar in self._bars.stream(key):
                 feed.last = bar
                 for subscriber in feed.subscribers:
                     subscriber.push(bar)

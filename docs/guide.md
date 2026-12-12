@@ -60,6 +60,10 @@ the same workspace, and it survives restarts. `data/` is never committed.
   last save wins. Nothing is merged.
 - If the backend has no workspace file, the app saves in the browser only, as
   before (hover **Workspace** to see which).
+- If the workspace file cannot be read when the page loads (a damaged file, or the
+  backend not running), a dialog says why and names the backup to restore. Until
+  you reload, the page shows this browser's copy, and changes stay in this browser:
+  they are not added to the file.
 - **Your defaults** (each indicator's and drawing tool's "Save as default") apply
   to every symbol and are kept apart, in `data/user.json` next to the workspace
   file (later also saved layouts). A workspace export or import leaves them out;

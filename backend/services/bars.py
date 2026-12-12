@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from backend.core.combine import combine
 from backend.core.models import AssetClass, Bar, Instrument, Timeframe
 from backend.core.provider import DataProvider, UnknownSymbol
 from backend.core.registry import Registry
@@ -54,18 +55,7 @@ def aggregate(
 ) -> list[Bar]:
     """Combine ascending fine bars into `timeframe` bars, or into the buckets `bucket` gives
     (a bar's open time from a fine bar's). A partial bucket yields a partial bar."""
-    out: list[Bar] = []
-    for bar in bars:
-        start = bucket(bar.time) if bucket else bucket_start(bar.time, timeframe)
-        if out and out[-1].time == start:
-            last = out[-1]
-            last.high = max(last.high, bar.high)
-            last.low = min(last.low, bar.low)
-            last.close = bar.close
-            last.volume += bar.volume
-        else:
-            out.append(bar.model_copy(update={"time": start}))
-    return out
+    return combine(bars, bucket or (lambda t: bucket_start(t, timeframe)))
 
 
 def base_timeframe(provider: DataProvider, timeframe: Timeframe) -> Timeframe:
@@ -125,6 +115,17 @@ def plan(
     return _Plan(timeframe, base_timeframe(provider, timeframe), False)
 
 
+@dataclass(frozen=True)
+class Series:
+    """Which bars: one symbol on one timeframe. With `regular`, intraday stock bars hold
+    regular hours only (session.py); other bars are the same either way."""
+
+    asset_class: AssetClass
+    symbol: str
+    timeframe: Timeframe
+    regular: bool = False
+
+
 @dataclass
 class _Run:
     """Every closed bar with lo <= time < hi for one (asset class, symbol, timeframe)."""
@@ -164,22 +165,22 @@ class BarsService:
         except KeyError:
             raise UnknownSymbol(f"Unknown {asset_class.value} symbol: {symbol}") from None
 
+    async def _plan(self, series: Series) -> tuple[DataProvider, Instrument, _Plan]:
+        """Raises ValueError if the provider cannot build the timeframe."""
+        provider = self._registry.get(series.asset_class)
+        instrument = await self.instrument(series.asset_class, series.symbol)
+        return provider, instrument, plan(provider, instrument, series.timeframe, series.regular)
+
     async def bars(
-        self,
-        asset_class: AssetClass,
-        symbol: str,
-        timeframe: Timeframe,
-        end: int | None = None,
-        limit: int = 1000,
-        regular: bool = False,
+        self, series: Series, end: int | None = None, limit: int = 1000
     ) -> tuple[Instrument, list[Bar], bool]:
         """Up to `limit` bars with time < end, ascending, and whether older bars may exist."""
-        provider = self._registry.get(asset_class)
-        instrument = await self.instrument(asset_class, symbol)
-        how = plan(provider, instrument, timeframe, regular)
-        base = how.base
-        now = int(self._clock())
-        cursor = min(end, now + 1) if end is not None else now + 1
+        provider, instrument, how = await self._plan(series)
+        timeframe, base = series.timeframe, how.base
+        # The bar that holds "now" may carry a time ahead of the clock (an FX day is
+        # shown on the date it ends), though never by a whole bar.
+        newest = int(self._clock()) + base.seconds
+        cursor = min(end, newest) if end is not None else newest
         max_span = MAX_BASE_BARS * base.seconds
         span = min(limit * timeframe.seconds * (REGULAR_SPAN if how.regular else 1), max_span)
         out: list[Bar] = []
@@ -205,33 +206,19 @@ class BarsService:
             cursor = start
         return instrument, out[-limit:], has_more
 
-    async def range(
-        self,
-        asset_class: AssetClass,
-        symbol: str,
-        timeframe: Timeframe,
-        start: int,
-        end: int,
-        regular: bool = False,
-    ) -> tuple[Instrument, list[Bar]]:
+    async def range(self, series: Series, start: int, end: int) -> tuple[Instrument, list[Bar]]:
         """Every bar with start <= time < end. Raises ValueError if the provider cannot
         build the timeframe."""
-        provider = self._registry.get(asset_class)
-        instrument = await self.instrument(asset_class, symbol)
-        how = plan(provider, instrument, timeframe, regular)
+        provider, instrument, how = await self._plan(series)
         found = await self._range(provider, instrument, how.base, start, end)
         return instrument, how.build(found)
 
-    async def stream(
-        self, asset_class: AssetClass, symbol: str, timeframe: Timeframe, regular: bool = False
-    ) -> AsyncIterator[Bar]:
+    async def stream(self, series: Series) -> AsyncIterator[Bar]:
         """The current bar each time it changes. A timeframe the provider lacks is built from
         its base timeframe's stream plus the closed base bars already in the bucket. Outside
         regular hours, when only those count, nothing comes until the next open."""
-        provider = self._registry.get(asset_class)
-        instrument = await self.instrument(asset_class, symbol)
-        how = plan(provider, instrument, timeframe, regular)
-        base = how.base
+        provider, instrument, how = await self._plan(series)
+        timeframe, base = series.timeframe, how.base
         if base is timeframe and not how.regular:
             async for bar in provider.stream_bars(instrument, timeframe):
                 yield bar
@@ -251,11 +238,9 @@ class BarsService:
             (combined,) = how.build([parts[t] for t in sorted(parts)])
             yield combined
 
-    async def has_bars_before(
-        self, asset_class: AssetClass, symbol: str, timeframe: Timeframe, time: int
-    ) -> bool:
-        """Whether this timeframe's history goes back further than `time`."""
-        _, older, _ = await self.bars(asset_class, symbol, timeframe, end=time, limit=1)
+    async def has_bars_before(self, series: Series, time: int) -> bool:
+        """Whether these bars go back further than `time`."""
+        _, older, _ = await self.bars(series, end=time, limit=1)
         return bool(older)
 
     async def _range(
@@ -274,11 +259,12 @@ class BarsService:
         straight from the provider.
         """
         key = (instrument.asset_class, instrument.symbol, timeframe)
-        closed_before = int(self._clock()) - timeframe.seconds  # newer bars may still change
+        # Newer bars may still change: the current one, and any the provider is filling in.
+        settled = provider.settled_before(timeframe, int(self._clock()))
         run = self._runs.get(key)
         if run is None:
             bars = await provider.get_bars(instrument, timeframe, start, end)
-            hi = min(end, closed_before)
+            hi = min(end, settled)
             if hi > start and key not in self._runs:
                 self._runs[key] = _Run(start, hi, [b for b in bars if b.time < hi])
             return bars
@@ -292,7 +278,7 @@ class BarsService:
             fresh: list[Bar] = []
             if end > run.hi:
                 newer = await provider.get_bars(instrument, timeframe, run.hi, end)
-                hi = max(run.hi, min(end, closed_before))
+                hi = max(run.hi, min(end, settled))
                 run.bars.extend(b for b in newer if b.time < hi)
                 run.hi = hi
                 fresh = [b for b in newer if b.time >= hi]

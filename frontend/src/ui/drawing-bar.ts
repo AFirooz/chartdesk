@@ -7,15 +7,15 @@
 import { LINE_STYLES } from '../indicators/common';
 import {
   LINE_STYLE_LABELS,
+  LOOKS,
   isFillClear,
-  isProfileClear,
   resolveStyle,
   withFillClear,
   withStyle,
 } from '../drawings/style';
-import { EXTENDS, LINE_WIDTHS, PROFILE_FILLS, type Drawing } from '../drawings/store';
+import { LINE_WIDTHS, type Drawing } from '../drawings/store';
 import { colorInput, select, setSelected } from './controls';
-import { EXTEND_LABELS } from './drawing-dialog';
+import { controlsOf } from './drawing-kinds';
 import { iconButton, setIcon } from './icons';
 
 export interface DrawingBarActions {
@@ -41,8 +41,9 @@ export class DrawingBar {
       this.drawing = undefined;
       return;
     }
-    if (drawing.id !== this.drawing?.id || drawing.kind !== this.drawing.kind) this.build(drawing);
-    this.drawing = drawing;
+    const other = drawing.id !== this.drawing?.id || drawing.kind !== this.drawing.kind;
+    this.drawing = drawing; // first: the controls read it as they are built
+    if (other) this.build(drawing);
     for (const sync of this.syncs) sync(drawing);
     this.element.hidden = false;
   }
@@ -56,14 +57,15 @@ export class DrawingBar {
     const items: HTMLElement[] = [];
     const update = (next: Drawing): void => this.actions.update(next);
 
-    if (drawing.kind !== 'frvp') {
+    const { look } = LOOKS[drawing.kind];
+    if (look !== 'own') {
       const color = colorInput(resolveStyle(drawing).color, (value) =>
         update(withStyle(this.current, { color: value })),
       );
-      color.title = drawing.kind === 'box' ? 'Border colour' : 'Colour';
+      color.title = look === 'filled' ? 'Border colour' : 'Colour';
       this.syncs.push((d) => (color.value = resolveStyle(d).color));
       items.push(color);
-      if (drawing.kind === 'box') {
+      if (look === 'filled') {
         const fill = colorInput(resolveStyle(drawing).fill, (value) =>
           update(withStyle(this.current, { fill: value })),
         );
@@ -89,39 +91,9 @@ export class DrawingBar {
       items.push(width, line);
     }
 
-    if (drawing.kind === 'line') {
-      const extend = select(EXTENDS, drawing.extend ?? 'none', (value) => {
-        const current = this.current;
-        if (current.kind === 'line') update({ ...current, extend: value === 'none' ? undefined : value });
-      }, (e) => EXTEND_LABELS[e]);
-      extend.title = 'Extend';
-      this.syncs.push((d) => d.kind === 'line' && setSelected(extend, EXTENDS, d.extend ?? 'none'));
-      items.push(extend);
-    }
-
-    if (drawing.kind === 'frvp') {
-      const clear = iconButton('transparent', '', () => {
-        const current = this.current;
-        if (current.kind !== 'frvp') return;
-        update({ ...current, clear: isProfileClear(current) ? undefined : [...PROFILE_FILLS] });
-      });
-      this.syncs.push((d) => {
-        const on = d.kind === 'frvp' && isProfileClear(d);
-        clear.classList.toggle('active', on);
-        clear.title = on ? 'Show the fills' : 'Transparent: box and rows (the levels stay)';
-      });
-      items.push(clear);
-    }
-
-    if (drawing.kind === 'hline') {
-      const ray = iconButton('ray', 'Ray to the right', () => {
-        const current = this.current;
-        if (current.kind === 'hline') {
-          update({ ...current, extend: current.extend === 'right' ? undefined : 'right' });
-        }
-      });
-      this.syncs.push((d) => ray.classList.toggle('active', d.kind === 'hline' && d.extend === 'right'));
-      items.push(ray);
+    for (const control of controlsOf(drawing.kind).barControls(() => this.current, update)) {
+      this.syncs.push(control.sync);
+      items.push(control.element);
     }
 
     const lock = iconButton('unlock', 'Lock', () =>

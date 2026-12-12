@@ -2,14 +2,7 @@
 // draws at once; the chart then fetches the newest bars and merges them in.
 // Fetched one at a time in the background, never more than the list holds.
 
-import { fetchBars, type AssetClass, type Bar, type BarsResponse, type Session, type Timeframe } from '../api/client';
-
-export interface BarsKey {
-  assetClass: AssetClass;
-  symbol: string;
-  timeframe: Timeframe;
-  session: Session;
-}
+import { fetchBars, type Bar, type BarsKey, type BarsResponse } from '../api/client';
 
 const KEPT_BARS = 5000; // the newest bars kept per symbol
 const WARM_BARS = 1000; // fetched ahead for a symbol not opened yet
@@ -69,7 +62,7 @@ export class BarCache {
         if (!next) return;
         const [id, key] = next;
         try {
-          this.put(key, await this.fetch(key.assetClass, key.symbol, key.timeframe, undefined, WARM_BARS, key.session));
+          this.put(key, await this.fetch(key, { limit: WARM_BARS }));
         } catch {
           this.failed.add(id);
         }

@@ -10,10 +10,20 @@ import {
   type DrawingStyle,
   type LineWidth,
   type ProfileFill,
-} from './store';
+} from './types';
 
 export const DEFAULT_COLOR = '#00bcd4';
-const DEFAULT_WIDTH: Record<DrawingKind, LineWidth> = { line: 2, hline: 1, box: 1, frvp: 1 };
+/**
+ * How each kind is styled. `look`: 'line' has a colour, width and line style of the
+ * owner's choosing; 'filled' a fill as well; 'own' keeps its own fixed colours.
+ * `width`: the line width it starts with.
+ */
+export const LOOKS: Record<DrawingKind, { look: 'line' | 'filled' | 'own'; width: LineWidth }> = {
+  line: { look: 'line', width: 2 },
+  hline: { look: 'line', width: 1 },
+  box: { look: 'filled', width: 1 },
+  frvp: { look: 'own', width: 1 },
+};
 export const DEFAULT_FILL_OPACITY = 0.12;
 
 export interface ResolvedStyle {
@@ -29,7 +39,7 @@ export function resolveStyle(drawing: Drawing): ResolvedStyle {
   const color = style.color ?? DEFAULT_COLOR;
   return {
     color,
-    width: style.width ?? DEFAULT_WIDTH[drawing.kind],
+    width: style.width ?? LOOKS[drawing.kind].width,
     line: style.line ?? 'solid',
     fill: style.fill ?? color,
     fillOpacity: style.fillOpacity ?? DEFAULT_FILL_OPACITY,
@@ -67,7 +77,7 @@ export function crisp(value: number, width: number): number {
  * volume profile keeps its own colours.
  */
 export function startStyle(drawing: Drawing, last: DrawingStyle | undefined, color: string): Drawing {
-  if (drawing.kind === 'frvp') return drawing;
+  if (LOOKS[drawing.kind].look === 'own') return drawing;
   const { color: _color, fill: _fill, ...kept } = last ?? {};
   return { ...drawing, style: { ...kept, color } };
 }

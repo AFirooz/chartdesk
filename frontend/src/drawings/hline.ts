@@ -1,9 +1,11 @@
 // Horizontal line: one price across the whole chart, or a ray to the right from
 // the time it was placed at.
 
+import { formatPrice } from '../chart/price';
 import { HIT_DISTANCE, type Tool, type View } from './geometry';
-import type { Drawing } from './store';
+import type { Kind } from './kind';
 import { applyStroke, crisp, resolveStyle } from './style';
+import type { Drawing } from './types';
 
 type HLine = Extract<Drawing, { kind: 'hline' }>;
 
@@ -48,4 +50,27 @@ export const hlineTool: Tool<HLine> = {
     context.stroke();
     context.setLineDash([]);
   },
+};
+
+export const hlineKind: Kind<HLine> = {
+  name: 'Horizontal line',
+  settings: ['style', 'extend'],
+  optional: ['time', 'extend'],
+  wellFormed: (item) => Number.isFinite(item.price),
+  // A ray needs the time it starts at.
+  options: (item) => {
+    if (!Number.isFinite(item.time)) return {};
+    return item.extend === 'right' ? { time: item.time, extend: 'right' } : { time: item.time };
+  },
+  move: (line, shift) => ({
+    ...line,
+    price: shift.price(line.price),
+    ...(line.time === undefined ? {} : { time: shift.time(line.time) }),
+  }),
+  // Made a ray, but drawn before rays existed: it starts at mid-screen.
+  edited: (line, middle) =>
+    line.extend === 'right' && line.time === undefined ? { ...line, time: middle() } : line,
+  describe: (line, precision) => formatPrice(line.price, precision),
+  priceLabel: (line) => line.price,
+  tool: () => hlineTool,
 };

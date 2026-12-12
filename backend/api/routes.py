@@ -9,10 +9,10 @@ import anyio
 from fastapi import (
     APIRouter,
     Body,
+    Depends,
     FastAPI,
     Query,
     Request,
-    Response,
     WebSocket,
     WebSocketDisconnect,
 )
@@ -27,7 +27,7 @@ from backend.core.provider import (
     ProviderRateLimited,
     UnknownSymbol,
 )
-from backend.services.bars import BarsService
+from backend.services.bars import BarsService, Series
 from backend.services.quotes import MAX_QUOTES, quote
 from backend.services.streams import StreamHub
 from backend.services.volume_profile import profile_for_range
@@ -66,6 +66,10 @@ def add_error_handlers(app: FastAPI) -> None:
     async def workspace_error(_: Request, exc: WorkspaceError) -> JSONResponse:
         return _error("workspace_error", str(exc), 400)
 
+    @app.exception_handler(_NoFile)
+    async def no_file(_: Request, exc: _NoFile) -> JSONResponse:
+        return _error("not_configured", str(exc), 503)
+
     @app.exception_handler(RequestValidationError)
     async def bad_request(_: Request, exc: RequestValidationError) -> JSONResponse:
         first = exc.errors()[0]
@@ -101,9 +105,8 @@ async def bars(
     limit: Annotated[int, Query(ge=1, le=5000)] = 1000,
     session: Session = "extended",
 ) -> dict:
-    instrument, found, has_more = await _bars(request).bars(
-        asset_class, symbol, timeframe, end, limit, regular=session == "regular"
-    )
+    series = Series(asset_class, symbol, timeframe, regular=session == "regular")
+    instrument, found, has_more = await _bars(request).bars(series, end, limit)
     return {
         "instrument": instrument,
         "timeframe": timeframe,
@@ -159,75 +162,60 @@ async def volume_profile(
     )  # fmt: skip
 
 
-def _workspace(request: Request) -> WorkspaceStore | None:
-    return request.app.state.workspace
+class _NoFile(Exception):
+    """The app runs without this saved file (tests, demos)."""
 
 
-_NO_WORKSPACE = ("not_configured", "No workspace file is set up.", 503)
+def _file(name: str) -> Any:
+    """The saved file kept in `app.state.<name>`, as a route dependency; 503 without one."""
+
+    def store(request: Request) -> WorkspaceStore:
+        found: WorkspaceStore | None = getattr(request.app.state, name)
+        if found is None:
+            raise _NoFile(f"No {name} file is set up.")
+        return found
+
+    return Depends(store)
 
 
-@router.get("/workspace")
-def get_workspace(request: Request) -> Any:
-    """The whole workspace, {"version", "entries"}. 503 without a file set up."""
-    store = _workspace(request)
-    return store.export() if store else _error(*_NO_WORKSPACE)
+def _saved_file_routes(name: str) -> None:
+    """GET and PATCH for one saved file: the workspace, and the owner's own settings
+    (data/user.json, keys under `chartdesk.user.`)."""
+
+    @router.get(f"/{name}", name=f"get_{name}")
+    def read(store: Annotated[WorkspaceStore, _file(name)]) -> dict[str, Any]:
+        """The whole file, {"version", "entries"}. 503 without a file set up."""
+        return store.export()
+
+    @router.patch(f"/{name}", status_code=204, name=f"patch_{name}")
+    def patch(
+        entries: Annotated[dict[str, Any], Body(embed=True)],
+        store: Annotated[WorkspaceStore, _file(name)],
+    ) -> None:
+        """{"entries": {key: value}} sets those keys; a null value removes the key."""
+        store.update(entries)
 
 
-@router.patch("/workspace", status_code=204, response_model=None)
-def patch_workspace(request: Request, entries: Annotated[dict[str, Any], Body(embed=True)]) -> Any:
-    """{"entries": {key: value}} sets those keys; a null value removes the key."""
-    store = _workspace(request)
-    if not store:
-        return _error(*_NO_WORKSPACE)
-    store.update(entries)
-    return Response(status_code=204)
+_saved_file_routes("workspace")
+_saved_file_routes("user")
 
 
-@router.put("/workspace", status_code=204, response_model=None)
-def put_workspace(request: Request, workspace: Annotated[dict[str, Any], Body()]) -> Any:
+@router.put("/workspace", status_code=204)
+def put_workspace(
+    workspace: Annotated[dict[str, Any], Body()],
+    store: Annotated[WorkspaceStore, _file("workspace")],
+) -> None:
     """Replaces everything with an exported file (import)."""
-    store = _workspace(request)
-    if not store:
-        return _error(*_NO_WORKSPACE)
     store.replace(parse_entries(workspace))
-    return Response(status_code=204)
 
 
 @router.get("/workspace/export")
-def export_workspace(request: Request) -> Any:
+def export_workspace(store: Annotated[WorkspaceStore, _file("workspace")]) -> JSONResponse:
     """The whole workspace as a file to download."""
-    store = _workspace(request)
-    if not store:
-        return _error(*_NO_WORKSPACE)
     name = f"chartdesk-workspace-{time.strftime('%Y-%m-%d')}.json"
     return JSONResponse(
         store.export(), headers={"Content-Disposition": f'attachment; filename="{name}"'}
     )
-
-
-def _user(request: Request) -> WorkspaceStore | None:
-    return request.app.state.user
-
-
-_NO_USER = ("not_configured", "No user file is set up.", 503)
-
-
-@router.get("/user")
-def get_user(request: Request) -> Any:
-    """The owner's own settings (data/user.json): {"version", "entries"}, keys under
-    `chartdesk.user.`. 503 without a file set up."""
-    store = _user(request)
-    return store.export() if store else _error(*_NO_USER)
-
-
-@router.patch("/user", status_code=204, response_model=None)
-def patch_user(request: Request, entries: Annotated[dict[str, Any], Body(embed=True)]) -> Any:
-    """{"entries": {key: value}} sets those keys; a null value removes the key."""
-    store = _user(request)
-    if not store:
-        return _error(*_NO_USER)
-    store.update(entries)
-    return Response(status_code=204)
 
 
 @router.websocket("/stream")
@@ -259,8 +247,8 @@ async def stream(websocket: WebSocket) -> None:
         async def send_bars() -> None:
             nonlocal failure
             try:
-                regular = session == "regular"
-                async with hub.subscribe(asset_class, symbol, timeframe, regular) as subscriber:
+                series = Series(asset_class, symbol, timeframe, regular=session == "regular")
+                async with hub.subscribe(series) as subscriber:
                     while True:
                         for bar in await subscriber.next():
                             await websocket.send_json({"type": "bar", "bar": bar.model_dump()})

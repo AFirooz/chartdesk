@@ -26,8 +26,8 @@ import json
 import os
 import time
 from collections.abc import AsyncIterator, Callable
-from datetime import UTC, datetime, timedelta
-from typing import Any
+from datetime import date, datetime, timedelta
+from typing import Any, NoReturn
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -36,11 +36,19 @@ from backend.core.models import AssetClass, Bar, Instrument, Timeframe
 from backend.core.provider import (
     ProviderAuthError,
     ProviderNotConfigured,
-    ProviderRateLimited,
     ProviderUnavailable,
     UnknownSymbol,
 )
-from backend.providers.common import BarBuilder
+from backend.providers.common import (
+    BarBuilder,
+    DayScale,
+    Pacer,
+    Retry,
+    error_text,
+    get_json,
+    raise_if_retryable,
+    search_pairs,
+)
 
 HOSTS = {
     "practice": ("https://api-fxpractice.oanda.com", "https://stream-fxpractice.oanda.com"),
@@ -51,7 +59,6 @@ HOSTS = {
 PAGE_SIZE = 4000
 FUTURE_MARGIN = 60  # seconds; a `to` closer to now than this is sent as a count instead
 REQUESTS_PER_SECOND = 50  # documented limit: 120 a second; recommended 100
-ATTEMPTS = 3
 INSTRUMENTS_TTL = 86_400
 RECONNECTS = 4  # stream connections in a row that fail before the stream gives up
 RESYNC_SECONDS = 10.0
@@ -102,21 +109,16 @@ def day_label(t: float) -> int:
     return calendar.timegm(date.timetuple())
 
 
-def _real(x: int, timeframe: Timeframe) -> int:
-    """A time on this provider's daily-bar scale as a real instant: the label of day D
-    is 17:00 New York on D - 1."""
-    if timeframe is not Timeframe.D1:
-        return x
-    day = x - x % 86_400
-    date = datetime.fromtimestamp(day, UTC).date() - timedelta(days=1)
-    opens = datetime(date.year, date.month, date.day, DAY_OPEN_HOUR, tzinfo=NY).timestamp()
-    return int(opens) + x - day
+def _day_open(day: date) -> float:
+    """When the trading day shown on `day` opens: 17:00 New York the day before."""
+    previous = day - timedelta(days=1)
+    opens = datetime(previous.year, previous.month, previous.day, DAY_OPEN_HOUR, tzinfo=NY)
+    return opens.timestamp()
 
 
-def _bucket(t: float, timeframe: Timeframe) -> int:
-    if timeframe is Timeframe.D1:
-        return day_label(t)
-    return int(t) - int(t) % timeframe.seconds
+_DAYS = DayScale(label=day_label, opens=_day_open)
+_bucket = _DAYS.bucket
+_real = _DAYS.real
 
 
 def _label(t: int, timeframe: Timeframe) -> int:
@@ -158,11 +160,9 @@ class OandaProvider:
         self._account_id = account_id
         self._account_lock = asyncio.Lock()
         self._clock = clock
-        self._min_interval = 1 / requests_per_second
+        self._pacer = Pacer(1 / requests_per_second)
         self._retry_delay = retry_delay
         self._resync = resync_seconds
-        self._throttle_lock = asyncio.Lock()
-        self._next_slot = 0.0
         self._instruments: dict[str, tuple[Instrument, str]] = {}  # symbol -> (it, OANDA name)
         self._instruments_at = 0.0
 
@@ -182,28 +182,10 @@ class OandaProvider:
     async def search(self, query: str, asset_class: AssetClass) -> list[Instrument]:
         if asset_class not in self.asset_classes:
             return []
-        q = query.strip().upper()
-        compact = q.replace("/", "").replace("_", "").replace("-", "").replace(" ", "")
-        if not compact:
+        if not query.strip():
             return []
-
-        def rank(inst: Instrument) -> tuple | None:
-            base, quote = inst.symbol.split("/")
-            if inst.symbol == q or base + quote == compact:
-                tier = 0
-            elif base == compact:
-                tier = 1
-            elif base.startswith(compact):
-                tier = 2
-            elif compact in base + quote or q in inst.name.upper():
-                tier = 3
-            else:
-                return None
-            return (tier, quote != "USD", inst.symbol)
-
         instruments = await self._load_instruments()
-        ranked = [(r, it) for it, _ in instruments.values() if (r := rank(it))]
-        return [it for _, it in sorted(ranked, key=lambda pair: pair[0])]
+        return search_pairs((inst for inst, _ in instruments.values()), query)
 
     async def get_bars(
         self, instrument: Instrument, timeframe: Timeframe, start: int, end: int
@@ -232,6 +214,9 @@ class OandaProvider:
                         volume=float(candle.get("volume", 0)),
                     )
         return [by_time[t] for t in sorted(by_time)]
+
+    def settled_before(self, timeframe: Timeframe, now: int) -> int:
+        return _bucket(now, timeframe)  # every bar but the current one
 
     async def stream_bars(self, instrument: Instrument, timeframe: Timeframe) -> AsyncIterator[Bar]:
         native = await self._native(instrument.symbol)
@@ -268,7 +253,7 @@ class OandaProvider:
                         bar = builder.trade(float(message["time"]), mid, 1)
                         if bar:
                             yield bar
-            except (httpx.TransportError, _Retry):
+            except (httpx.TransportError, Retry):
                 pass  # dropped, timed out or refused; reconnect below
             failures += 1
             if failures >= RECONNECTS:
@@ -372,46 +357,27 @@ class OandaProvider:
         page = await self._get(f"/v3/instruments/{native}/candles", params, symbol=native)
         return page.get("candles") or []
 
-    async def _throttle(self) -> None:
-        async with self._throttle_lock:
-            loop = asyncio.get_running_loop()
-            wait = self._next_slot - loop.time()
-            if wait > 0:
-                await asyncio.sleep(wait)
-            self._next_slot = loop.time() + self._min_interval
-
     async def _get(self, path: str, params: dict | None = None, symbol: str = "") -> Any:
-        error: Exception = ProviderUnavailable("OANDA request failed.")
-        for attempt in range(ATTEMPTS):
-            if attempt:
-                await asyncio.sleep(self._retry_delay * 2 ** (attempt - 1))
-            await self._throttle()
-            try:
-                response = await self._client.get(path, params=params)
-            except httpx.HTTPError as exc:
-                error = ProviderUnavailable(f"OANDA is unreachable: {type(exc).__name__}.")
-                continue
-            if response.status_code == 200:
-                return response.json()
-            try:
-                self._raise_for(response, symbol)
-            except _Retry as retry:
-                error = retry.error
-        raise error
+        return await get_json(
+            self._client,
+            path,
+            params,
+            name="OANDA",
+            throttle=self._pacer.wait,
+            retry_delay=self._retry_delay,
+            fail=lambda response: self._raise_for(response, symbol),
+        )
 
     @staticmethod
-    def _raise_for(response: httpx.Response, symbol: str) -> None:
-        """Raise the error for a failed response; _Retry for one worth trying again."""
+    def _raise_for(response: httpx.Response, symbol: str) -> NoReturn:
+        """Raise the error for a failed response; Retry for one worth trying again."""
         status = response.status_code
-        message = _message(response)
+        message = error_text(response, "errorMessage")
         if status in (401, 403):
             raise ProviderAuthError(AUTH_MESSAGE)
         if status == 404 or (status == 400 and "instrument" in message.lower()):
             raise UnknownSymbol(f"OANDA has no FX pair {symbol}.")
-        if status == 429:
-            raise _Retry(ProviderRateLimited("OANDA rate limit reached. Try again shortly."))
-        if status >= 500:
-            raise _Retry(ProviderUnavailable(f"OANDA returned HTTP {status}."))
+        raise_if_retryable("OANDA", status)
         raise ProviderUnavailable(f"OANDA refused the request (HTTP {status}): {message}")
 
 
@@ -420,18 +386,3 @@ def _mid(price: dict) -> float | None:
     sides = [float(side[0]["price"]) for side in (price.get("bids"), price.get("asks")) if side]
     # Rounded only to drop float noise (1.0771600000000001); a half pip stays.
     return round(sum(sides) / len(sides), 10) if sides else None
-
-
-def _message(response: httpx.Response) -> str:
-    try:
-        return str(response.json().get("errorMessage", ""))
-    except (ValueError, AttributeError):
-        return ""
-
-
-class _Retry(Exception):
-    """A failure worth retrying; carries the error to raise if retries run out."""
-
-    def __init__(self, error: Exception | None = None):
-        super().__init__()
-        self.error = error or ProviderUnavailable("OANDA request failed.")

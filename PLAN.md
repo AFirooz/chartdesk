@@ -97,10 +97,12 @@ Requests flow from the frontend through the API routes and services to the regis
 backend/
   core/
     models.py          # AssetClass, Timeframe, Instrument, Bar
+    combine.py         # fine bars folded into coarser ones (the service, and Alpaca's stitch)
     provider.py        # DataProvider protocol, provider errors
     registry.py        # asset class -> provider, from config
   providers/
     coinbase.py  alpaca.py  oanda.py  schwab.py  forexcom.py
+    common.py          # what providers share: retries, pacing, pair search, day scale, live bar
   services/
     bars.py            # paging, cache, timeframe aggregation
     volume_profile.py  # FRVP math
@@ -112,7 +114,7 @@ frontend/
     api/client.ts      # the only file that calls /api
     chart/chart.ts     # chart setup, scale toggle, history loading
     indicators/        # lsma.ts  smma.ts  ichimoku.ts
-    drawings/          # line.ts  hline.ts  box.ts  frvp.ts  store.ts
+    drawings/          # line.ts  hline.ts  box.ts  frvp.ts  (one kind each)  kinds.ts  store.ts
     ui/                # toolbar.ts  search.ts
 config.toml            # committed; no secrets
 .env.example           # committed; names only
@@ -170,6 +172,7 @@ class DataProvider(Protocol):
                        start: int, end: int) -> list[Bar]: ...
     def stream_bars(self, instrument: Instrument,
                     timeframe: Timeframe) -> AsyncIterator[Bar]: ...
+    def settled_before(self, timeframe: Timeframe, now: int) -> int: ...
 ```
 
 **Rules every provider follows**
@@ -177,13 +180,15 @@ class DataProvider(Protocol):
 - **Symbols:** the provider converts canonical symbols to its own format (`BTC/USD` to `BTC-USD`, `EUR/USD` to `EUR_USD`) and back. Native symbols never leave the provider.
 - **`get_bars`:** returns bars with `start <= time < end`, ascending, no duplicates. The provider handles its own pagination, rate limits and retries. It is only called with a timeframe from `native_timeframes`.
 - **`stream_bars`:** yields the current bar each time it changes. The same `time` as the previous message means an update; a new `time` means a new bar. A provider that only streams trades or quotes builds the bar itself. A provider with no stream may poll.
+- **`settled_before`** (added 2026-12-12, owner's approval): at instant `now`, bars with `time` below the answer are final, so the service may cache them. Never later than the open of the bar that holds `now`; earlier when the provider is still filling in its newest bars (Alpaca: the bar that holds the SIP cut-off and everything after it; a daily bar until 16 minutes after New York midnight). Coinbase, OANDA and the fake provider answer with the current bar's open.
 - **Errors:** raise one of `ProviderAuthError`, `ProviderRateLimited`, `UnknownSymbol`, `ProviderUnavailable`. The API layer turns these into error responses.
 - **Login state:** each provider owns its own tokens and sessions. Nothing about authentication appears in the protocol.
 
 **What the services add on top**
 
 - **Aggregation:** a timeframe the provider lacks is built from a finer native one in `services/bars.py` (for example 4h from 1h, 1w from 1d). Providers never aggregate.
-- **Cache:** an in-memory cache of closed bars, keyed by asset class, symbol and timeframe. The current bar is never cached.
+- **Cache:** an in-memory cache of settled bars, keyed by asset class, symbol and timeframe. The provider says which bars are settled (`settled_before`); the current bar never is, and neither is a bar the provider is still filling in.
+- **Newest bar:** the bar that holds "now" may carry a time ahead of the clock (an FX day is shown on the date it ends), so the service asks for bars up to one base bar past now.
 - **Stock extras, later:** dividends and split events will be one optional method that only equity providers implement. Do not add it in version 1.
 
 ## Asset classes
@@ -304,7 +309,7 @@ Each is a pure function from bars to one or more arrays of `{time, value}`, draw
 | FRVP | Click start, click end | Start time, end time, options (see FRVP) |
 
 - **Anchors are data coordinates,** never pixels, so drawings survive zoom, scroll, timeframe changes and the log toggle.
-- **Editing:** select by click, drag an anchor to adjust, Delete to remove, Escape to cancel a drawing in progress.
+- **Editing:** select by click, drag an anchor to adjust, Delete or Backspace to remove (a Mac's delete key is Backspace), Escape to cancel a drawing in progress.
 - **Persistence:** browser `localStorage`, keyed by asset class and symbol. Indicator settings, the last symbol, timeframe and scale mode are saved the same way. (Since F5: the backend's workspace file, through `frontend/src/storage.ts`.)
 - **Build or reuse, decided 2026-12-07: built.** `lightweight-charts-drawing` 0.11.2 is MIT and declares `lightweight-charts ^5.0.0`, so it passes the brief's two tests. It was not used because the FRVP tool needs its own placing, selecting, dragging and saving code anyway, and one mechanism for all four tools is less code than two; the package is 2.9 MB unpacked for two shapes; it has gone from 0.1 to 0.11 with one anonymous maintainer, which is a poor fit for an app that will hold broker credentials. The three tools are small series-primitive drawings in `drawings/`.
 - **As built:** tools are click, then click. One primitive draws every drawing. Clicking a drawing selects it without blocking the chart's pan; only grabbing a handle (or a horizontal line) takes the mouse from the chart. An anchor seen on a coarser timeframe sits on the bar that contains its time; times outside the loaded bars are placed by stepping the timeframe.
@@ -359,7 +364,7 @@ Matching TradingView's numbers exactly is not required. The result must be deter
 **Frontend: drawing it (`drawings/frvp.ts`, a series primitive)**
 
 - A lightly shaded box spans the time range, from `price_low` to `price_high`.
-- Histogram bars start at the left edge of the range and extend right. The longest row takes 30% of the range's width.
+- Histogram bars start at the left edge of the range and extend right. The longest row takes 30% of the range's width, and never less than 60 px, so a narrow range still gets a readable histogram (it then reaches past the range's right edge).
 - Each bar is split into up and down colours. Rows outside the value area are drawn dimmer.
 - A POC line runs across the whole range. VAH and VAL are thinner lines.
 - Convert every row's price bounds to pixels through the series' price-to-coordinate method, so the profile stays correct on the log scale.
@@ -453,7 +458,7 @@ The repo is public from the first commit, so secrets and market data must never 
 **Secrets**
 
 - `.gitignore` excludes `.env`, token files and any cache directory before the first commit that adds code.
-- `.env.example` lists every variable name with empty values: `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`, `OANDA_API_TOKEN`, `OANDA_ENV`, `SCHWAB_APP_KEY`, `SCHWAB_APP_SECRET`, `SCHWAB_CALLBACK_URL`, `SCHWAB_TOKEN_PATH`, `FOREXCOM_USERNAME`, `FOREXCOM_PASSWORD`, `FOREXCOM_APP_KEY`.
+- `.env.example` lists every variable name with empty values: `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`, `OANDA_API_TOKEN`, `OANDA_ENV`, `OANDA_ACCOUNT_ID` (optional; the first account the token lists otherwise), `SCHWAB_APP_KEY`, `SCHWAB_APP_SECRET`, `SCHWAB_CALLBACK_URL`, `SCHWAB_TOKEN_PATH`, `FOREXCOM_USERNAME`, `FOREXCOM_PASSWORD`, `FOREXCOM_APP_KEY`.
 - Never log a secret, a token or a full request header. Never paste one into a test, a commit message or an issue.
 - If a secret is ever committed, stop and tell the owner. It must be revoked, not just deleted.
 
@@ -586,7 +591,7 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
 - **As built (2026-12-10):**
   - All saved state now goes through `frontend/src/storage.ts` (`load`, `save`, `forget`, and `loadText`/`saveText` for the theme, which `index.html` reads before the scripts). F5 changes only that module. Reads never throw.
   - List: `chartdesk.symbols`, `[{assetClass, symbol}]`, no duplicates (`frontend/src/watchlist.ts`); panel state `chartdesk.panelOpen`, open by default. UI in `frontend/src/ui/symbol-panel.ts`: header with "+" (disabled when the current symbol is listed), an asset-class select and search box that add without opening, rows with the asset class, × on hover, HTML drag and drop, the current symbol outlined. An empty list shows a hint.
-  - **Quotes and flags (owner, 2026-12-11):** columns Symbol, Last, Chg, Chg% replace the asset-class label. `GET /api/quotes?items=asset_class:symbol&...` (at most 50) answers from the two newest daily bars through the bars service, so the change is since the previous daily close as the chart's daily bars define it; a failing symbol gets its own `error`. The panel polls every 5 s (stocks every 15 s, for Alpaca's 200 requests a minute) while it is open and the page is visible. A flag per row (`flagged: true` on the entry), a dim outline when off and filled red when on. The panel is 340 px wide.
+  - **Quotes and flags (owner, 2026-12-11):** columns Symbol, Last, Chg, Chg% replace the asset-class label. `GET /api/quotes?items=asset_class:symbol&...` (at most 50) answers from the two newest daily bars through the bars service, so the change is since the previous daily close as the chart's daily bars define it; a failing symbol gets its own `error`. The panel polls every 5 s (stocks every 15 s, for Alpaca's 200 requests a minute) while it is open and the page is visible. The 15 s is set per asset class in `frontend/src/ui/quote-poller.ts`, because the frontend never knows the provider: it is the one number that follows a provider's quota without being in the provider, a known exception to design rule 3, to be looked at again when another stock provider is configured. A flag per row (`flagged: true` on the entry), a dim outline when off and filled red when on. The panel is 340 px wide.
   - Indicators: `chartdesk.indicators.{assetClass}.{symbol}`; any change saves the symbol's own set, an empty one too. Old `chartdesk.indicators.default` and `chartdesk.indicators` keys are no longer read (left in storage, not deleted).
   - Timeframe per symbol: `timeframes` in `chartdesk.view`, keyed `assetClass:symbol`. Opening a symbol with none keeps the current timeframe.
   - The indicator set switches before the bars are fetched, because it decides how much history to load.
@@ -620,7 +625,7 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
   - Backend `backend/services/workspace.py`: `{"version": 1, "entries": {key: value}}`, keys are the frontend's `chartdesk.*` storage keys. Temp file + fsync + rename; the previous file copied to `.bak` first. An unreadable or newer-version file is never written over; every call fails with a message naming the `.bak`. A lock serialises writes.
   - Endpoints: `GET /api/workspace` (whole file), `PATCH /api/workspace` `{"entries": {key: value or null}}` (per-key changes, null removes), `PUT /api/workspace` (import a whole file), `GET /api/workspace/export` (download). Without a configured file (`create_app(registry)`, tests, demos) they answer 503 and the frontend stays in localStorage.
   - Path: `CHARTDESK_WORKSPACE`, else `[workspace] path` in `config.toml`, else `data/workspace.json`, relative to the repo root.
-  - Frontend `storage.ts` keeps the same synchronous API: a top-level await reads the file once before any module loads state, reads come from memory, changes go out per key after 400 ms (retried every 5 s on failure, flushed with keepalive when the tab is hidden or closed). Every write is mirrored to localStorage; the theme must be, for the first paint.
+  - Frontend `storage.ts` keeps the same synchronous API: a top-level await reads the file once before any module loads state, reads come from memory, changes go out per key after 400 ms (retried every 5 s on failure, flushed with keepalive when the tab is hidden or closed). Every write is mirrored to localStorage; the theme must be, for the first paint. It reaches the backend only through `api/client.ts`. When the backend has a file that cannot be read at the start (unreadable file, backend down), the page says so in a dialog with the backend's message, which names the `.bak`, and in the Workspace menu's tooltip: that session shows the browser's copy, its changes stay in the browser, and they are not added to the file later. Only a 503 (no file set up) is the quiet browser-only mode.
   - Moving old state in: the first time a browser starts with the file (no `chartdesk-synced` mark in its localStorage), its `chartdesk.*` keys that the file lacks are added; the file wins on keys both have. Per browser, so opening a fresh browser first does not block the old one's state.
   - Import checks the file before asking. Errors clear after 6 s.
   - Toolbar "Workspace" menu: Export… (a download built in the browser, works in both modes) and Import… (asks first, then reloads); its tooltip says where saves go.
@@ -848,8 +853,8 @@ Test the math and the provider contract; do not chase coverage on UI glue.
 
 | What | How |
 | --- | --- |
-| Indicator math | Unit tests (vitest) against small hand-computed series, including the first `length - 1` bars and a flat series |
-| Library indicators (F10) | One committed snapshot of every script over made-up bars, plus the layer tests listed under F10; our LSMA, SMMA and Ichimoku as references |
+| Indicator math | The library's own (F10); ours only for what we add around it (`valueAt` on series with gaps) |
+| Library indicators (F10) | One committed snapshot of every script over made-up bars, plus the layer tests listed under F10 (our LSMA, SMMA and Ichimoku reference tests went with those files, 2026-12-11) |
 | Volume profile math | Unit tests (pytest): one bar, a zero-range bar, a bar spanning all rows, a POC tie, the value-area walk, total volume conserved |
 | Timeframe aggregation | Unit tests: 1h to 4h and 1d to 1w, including a partial last bucket |
 | Provider contract | One shared pytest suite that every provider must pass: ascending bars, no duplicates, `start <= time < end`, correct symbol mapping, pagination across the provider's page size, each error type |

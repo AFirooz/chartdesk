@@ -5,7 +5,7 @@ which bars to feed it: the finest timeframe that covers the range in at most 5,0
 """
 
 from backend.core.models import AssetClass, Bar, Timeframe
-from backend.services.bars import BarsService
+from backend.services.bars import BarsService, Series
 
 CANDIDATES = [Timeframe.M1, Timeframe.M5, Timeframe.M15, Timeframe.H1, Timeframe.D1]
 MAX_BARS = 5000
@@ -100,7 +100,8 @@ async def profile_for_range(
     used, bars = fits[-1], []
     for timeframe in fits:
         try:
-            _, found = await service.range(asset_class, symbol, timeframe, start, end, regular)
+            series = Series(asset_class, symbol, timeframe, regular)
+            _, found = await service.range(series, start, end)
         except ValueError:
             continue  # this provider cannot build the timeframe
         used, bars = timeframe, found
@@ -109,9 +110,8 @@ async def profile_for_range(
         first = found[0].time
         # A late first bar is fine after a market closure, but not when this
         # timeframe's history simply does not go back as far as the start.
-        if first - start <= LATE_BARS * timeframe.seconds or await service.has_bars_before(
-            asset_class, symbol, timeframe, first
-        ):
+        late = first - start > LATE_BARS * timeframe.seconds
+        if not late or await service.has_bars_before(series, first):
             break
     return {
         "timeframe_used": used,

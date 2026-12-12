@@ -7,7 +7,7 @@ import pytest
 from backend.core.models import AssetClass, Bar, Instrument, Timeframe
 from backend.core.provider import ProviderRateLimited, UnknownSymbol
 from backend.core.registry import Registry
-from backend.services.bars import BarsService
+from backend.services.bars import BarsService, Series
 from backend.services.streams import StreamHub
 
 HOUR = 3600
@@ -47,6 +47,9 @@ class ScriptedProvider:
     async def get_bars(self, instrument, timeframe, start, end):
         return [b for b in self.history if start <= b.time < end]
 
+    def settled_before(self, timeframe, now):
+        return now - now % timeframe.seconds
+
     async def stream_bars(self, instrument, timeframe):
         self.opened += 1
         try:
@@ -65,7 +68,7 @@ def service(provider: ScriptedProvider) -> BarsService:
 
 async def test_native_timeframe_passes_the_provider_stream_through():
     provider = ScriptedProvider()
-    stream = service(provider).stream(AssetClass.CRYPTO, "btc/usd", Timeframe.H1)
+    stream = service(provider).stream(Series(AssetClass.CRYPTO, "btc/usd", Timeframe.H1))
     provider.queue.put_nowait(bar(DAY0, 1, 2, 0, 1))
     assert await anext(stream) == bar(DAY0, 1, 2, 0, 1)
     await stream.aclose()
@@ -74,7 +77,7 @@ async def test_native_timeframe_passes_the_provider_stream_through():
 async def test_4h_combines_closed_hours_in_the_bucket_with_the_live_hour():
     history = [bar(DAY0, 10, 12, 9, 11, v=2), bar(DAY0 + HOUR, 11, 15, 10, 14, v=3)]
     provider = ScriptedProvider(history)
-    stream = service(provider).stream(AssetClass.CRYPTO, "BTC/USD", Timeframe.H4)
+    stream = service(provider).stream(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H4))
     for item in [
         bar(DAY0 + 2 * HOUR, 14, 16, 8, 15, v=1),  # the live 02:00 bar
         bar(DAY0 + 2 * HOUR, 14, 17, 8, 16, v=2),  # ...updated
@@ -99,7 +102,7 @@ async def test_monthly_combines_closed_days_with_the_live_day():
     provider = ScriptedProvider(history)
     provider.native_timeframes = frozenset({Timeframe.H1, Timeframe.D1})
     svc = BarsService(Registry({AssetClass.CRYPTO: provider}), clock=lambda: DAY0 + day + 60)
-    stream = svc.stream(AssetClass.CRYPTO, "BTC/USD", Timeframe.MO1)
+    stream = svc.stream(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.MO1))
     for item in [
         bar(DAY0 + day, 11, 15, 8, 14, v=3),  # the live 2 January
         bar(feb, 20, 21, 19, 20, v=5),  # 1 February starts the next month
@@ -113,10 +116,10 @@ async def test_monthly_combines_closed_days_with_the_live_day():
 async def test_two_clients_share_one_upstream_closed_when_the_last_leaves():
     provider = ScriptedProvider()
     hub = StreamHub(service(provider))
-    async with hub.subscribe(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1) as first:
+    async with hub.subscribe(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1)) as first:
         provider.queue.put_nowait(bar(DAY0, 1, 1, 1, 1))
         assert await first.next() == [bar(DAY0, 1, 1, 1, 1)]
-        async with hub.subscribe(AssetClass.CRYPTO, "btc/usd", Timeframe.H1) as second:
+        async with hub.subscribe(Series(AssetClass.CRYPTO, "btc/usd", Timeframe.H1)) as second:
             assert await second.next() == [bar(DAY0, 1, 1, 1, 1)]  # current bar at once
             provider.queue.put_nowait(bar(DAY0, 1, 2, 1, 2))
             assert await first.next() == [bar(DAY0, 1, 2, 1, 2)]
@@ -131,7 +134,7 @@ async def test_two_clients_share_one_upstream_closed_when_the_last_leaves():
 async def test_a_slow_client_gets_only_the_newest_version_of_each_bar():
     provider = ScriptedProvider()
     hub = StreamHub(service(provider))
-    async with hub.subscribe(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1) as client:
+    async with hub.subscribe(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1)) as client:
         for item in [bar(DAY0, 1, 1, 1, 1), bar(DAY0, 1, 3, 1, 3), bar(DAY0 + HOUR, 3, 3, 3, 3)]:
             provider.queue.put_nowait(item)
         for _ in range(5):
@@ -142,7 +145,7 @@ async def test_a_slow_client_gets_only_the_newest_version_of_each_bar():
 async def test_a_provider_error_reaches_every_client_and_ends_the_feed():
     provider = ScriptedProvider()
     hub = StreamHub(service(provider))
-    async with hub.subscribe(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1) as client:
+    async with hub.subscribe(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1)) as client:
         provider.queue.put_nowait(ProviderRateLimited("slow down"))
         with pytest.raises(ProviderRateLimited):
             await client.next()
@@ -152,6 +155,6 @@ async def test_a_provider_error_reaches_every_client_and_ends_the_feed():
 async def test_unknown_symbol_fails_before_subscribing():
     hub = StreamHub(service(ScriptedProvider()))
     with pytest.raises(UnknownSymbol):
-        async with hub.subscribe(AssetClass.CRYPTO, "NOPE", Timeframe.H1):
+        async with hub.subscribe(Series(AssetClass.CRYPTO, "NOPE", Timeframe.H1)):
             pass
     assert hub.active() == 0

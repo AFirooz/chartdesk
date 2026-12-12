@@ -11,6 +11,8 @@ from backend.core.provider import ProviderAuthError, ProviderNotConfigured, Prov
 from backend.core.registry import Registry
 from backend.providers.common import BarBuilder
 from backend.providers.oanda import OandaProvider, day_label
+from backend.services.bars import BarsService, Series
+from backend.services.quotes import quote
 from backend.tests import oanda_mock
 from backend.tests.oanda_mock import heartbeat, price_line
 
@@ -51,6 +53,18 @@ async def test_daily_bars_sit_on_their_trading_day_across_a_clock_change():
     assert bars[0] == Bar(
         time=utc(2026, 3, 2), open=1.08, high=1.09, low=1.07, close=1.085, volume=7
     )
+
+
+async def test_the_service_serves_the_fx_day_that_opened_at_17_00_new_york():
+    # Wednesday 18:30 New York: Thursday's FX day is open and carries Thursday's date,
+    # which is still ahead of the UTC clock.
+    now = utc(2026, 3, 11, 22, 30)
+    provider, _ = oanda_mock.build(now=now, market_hours=True)
+    service = BarsService(Registry({AssetClass.FX: provider}), clock=lambda: now)
+    _, bars, _ = await service.bars(Series(AssetClass.FX, "EUR/USD", Timeframe.D1), limit=3)
+    assert dates(bars) == ["Tue 10", "Wed 11", "Thu 12"]
+    last = await quote(service, AssetClass.FX, "EUR/USD")
+    assert last["time"] == utc(2026, 3, 12)
 
 
 async def test_nothing_past_the_bar_that_holds_now():

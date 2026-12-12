@@ -55,6 +55,22 @@ async def test_daily_bars_carry_their_new_york_date_at_utc_midnight():
     assert params["feed"] == "sip"
 
 
+def test_bars_settle_once_sip_serves_all_of_them():
+    provider, _ = alpaca_mock.build(now=NOW)
+
+    def ny(*args) -> int:
+        return int(datetime(*args, tzinfo=NY).timestamp())
+
+    # 10:20 New York: SIP reaches 10:04, so the 10:00 bar and newer are still stitched.
+    assert provider.settled_before(Timeframe.M5, ny(2024, 1, 10, 10, 20)) == ny(2024, 1, 10, 10, 0)
+    assert provider.settled_before(Timeframe.M5, ny(2024, 1, 10, 10, 21)) == ny(2024, 1, 10, 10, 5)
+    # A daily bar settles 16 minutes after New York midnight, not at midnight UTC.
+    wednesday, thursday = utc(2024, 1, 10), utc(2024, 1, 11)
+    assert provider.settled_before(Timeframe.D1, ny(2024, 1, 10, 19, 5)) == wednesday
+    assert provider.settled_before(Timeframe.D1, ny(2024, 1, 11, 0, 15)) == wednesday
+    assert provider.settled_before(Timeframe.D1, ny(2024, 1, 11, 0, 16)) == thursday
+
+
 async def test_recent_bars_stitch_sip_minutes_then_iex_minutes():
     provider, requests = alpaca_mock.build(now=NOW)
     start = utc(2024, 1, 10, 17)  # 12:00 New York

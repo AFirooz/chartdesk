@@ -6,8 +6,8 @@
 // and options (extend; the volume profile's rows, value area, fills and dates), never
 // its place on the chart, "show on", lock or visibility.
 
+import { kindOf } from './drawings/kinds';
 import { parseDrawings, type Drawing, type DrawingKind, type DrawingStyle } from './drawings/store';
-import { FRVP_DEFAULTS } from './drawings/frvp';
 import { startStyle } from './drawings/style';
 import type { Inputs, LineChoice } from './indicators/common';
 import { forget, load, save } from './storage';
@@ -21,15 +21,8 @@ export interface IndicatorDefault {
   lines: Record<string, LineChoice>;
 }
 
-/** A drawing's settings without its place: only the fields in DRAWING_SETTINGS. */
+/** A drawing's settings without its place: only the fields its kind lists as `settings`. */
 export type DrawingDefault = Record<string, unknown>;
-
-const DRAWING_SETTINGS: Record<DrawingKind, string[]> = {
-  line: ['style', 'extend'],
-  hline: ['style', 'extend'],
-  box: ['style'],
-  frvp: ['rows', 'valueArea', 'clear', 'dates'],
-};
 
 function all(key: string): Record<string, unknown> {
   const saved = load(key);
@@ -69,7 +62,7 @@ export function drawingDefault(kind: DrawingKind): DrawingDefault | undefined {
 export function drawingSettings(drawing: Drawing): DrawingDefault {
   const source = drawing as unknown as Record<string, unknown>;
   const out: DrawingDefault = {};
-  for (const field of DRAWING_SETTINGS[drawing.kind]) {
+  for (const field of kindOf(drawing.kind).settings) {
     if (source[field] !== undefined) out[field] = structuredClone(source[field]);
   }
   return out;
@@ -82,8 +75,9 @@ export function saveDrawingDefault(kind: DrawingKind, value: DrawingDefault | un
 /** The drawing with its settings cleared to the built-in ones (no style, no options). */
 export function withoutSettings(drawing: Drawing): Drawing {
   const out = { ...drawing } as unknown as Record<string, unknown>;
-  for (const field of DRAWING_SETTINGS[drawing.kind]) delete out[field];
-  if (drawing.kind === 'frvp') Object.assign(out, FRVP_DEFAULTS);
+  const kind = kindOf(drawing.kind);
+  for (const field of kind.settings) delete out[field];
+  Object.assign(out, kind.builtIn);
   return out as unknown as Drawing;
 }
 
@@ -91,7 +85,7 @@ export function withoutSettings(drawing: Drawing): Drawing {
 export function withDrawingDefault(drawing: Drawing, saved: DrawingDefault): Drawing {
   const base = withoutSettings(drawing);
   const picked: DrawingDefault = {};
-  for (const field of DRAWING_SETTINGS[drawing.kind]) if (field in saved) picked[field] = saved[field];
+  for (const field of kindOf(drawing.kind).settings) if (field in saved) picked[field] = saved[field];
   return parseDrawings([{ ...base, ...picked }])[0] ?? base;
 }
 
