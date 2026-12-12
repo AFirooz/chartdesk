@@ -40,29 +40,67 @@ export function setSelected<T>(element: HTMLSelectElement, options: readonly T[]
   element.value = String(options.indexOf(value));
 }
 
-/** A whole-number input, clamped to [min, max] when it changes (not on each keystroke). */
-export function integerInput(
+export interface NumberRange {
+  min: number;
+  max: number;
+  /** Round what is typed to a whole number. */
+  whole: boolean;
+}
+
+/**
+ * The number a field's text stands for, clamped to the range. Undefined when the
+ * field is empty or is not a number: an emptied field is not a typed zero.
+ */
+export function typedNumber(text: string, { min, max, whole }: NumberRange): number | undefined {
+  if (text.trim() === '') return undefined;
+  const typed = whole ? Math.round(Number(text)) : Number(text);
+  return Number.isFinite(typed) ? Math.min(max, Math.max(min, typed)) : undefined;
+}
+
+/**
+ * A number input, clamped to its range when it changes (not on each keystroke).
+ * Emptied or left with something that is not a number, it goes back to the value
+ * it showed before the edit and nothing changes.
+ */
+function rangeInput(
   value: number,
-  min: number,
-  max: number,
+  range: NumberRange,
+  step: number,
   onChange: (value: number) => void,
 ): HTMLInputElement {
   const element = document.createElement('input');
   element.type = 'number';
-  element.min = String(min);
-  element.max = String(max);
-  element.step = '1';
+  element.min = String(range.min);
+  element.max = String(range.max);
+  element.step = String(step);
   element.value = String(value);
+  let shown = value;
+  // Other code may set the field (a checkbox that zeroes it), so read it when an edit starts.
+  element.addEventListener('focus', () => (shown = typedNumber(element.value, range) ?? shown));
   element.addEventListener('change', () => {
-    const typed = Math.round(Number(element.value));
-    const next = Number.isFinite(typed) ? Math.min(max, Math.max(min, typed)) : value;
+    const next = typedNumber(element.value, range);
+    if (next === undefined) {
+      element.value = String(shown);
+      return;
+    }
+    shown = next;
     element.value = String(next);
     onChange(next);
   });
   return element;
 }
 
-/** A decimal input, clamped to [min, max] when it changes. */
+/** A whole-number input in [min, max]. */
+export function integerInput(
+  value: number,
+  min: number,
+  max: number,
+  onChange: (value: number) => void,
+): HTMLInputElement {
+  return rangeInput(value, { min, max, whole: true }, 1, onChange);
+}
+
+/** A decimal input in [min, max]. */
 export function numberInput(
   value: number,
   min: number,
@@ -70,19 +108,7 @@ export function numberInput(
   step: number,
   onChange: (value: number) => void,
 ): HTMLInputElement {
-  const element = document.createElement('input');
-  element.type = 'number';
-  element.min = String(min);
-  element.max = String(max);
-  element.step = String(step);
-  element.value = String(value);
-  element.addEventListener('change', () => {
-    const typed = Number(element.value);
-    const next = element.value !== '' && Number.isFinite(typed) ? Math.min(max, Math.max(min, typed)) : value;
-    element.value = String(next);
-    onChange(next);
-  });
-  return element;
+  return rangeInput(value, { min, max, whole: false }, step, onChange);
 }
 
 export function colorInput(value: string, onChange: (value: string) => void): HTMLInputElement {
