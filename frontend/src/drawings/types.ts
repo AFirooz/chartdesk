@@ -4,15 +4,14 @@
 // Optional fields are stored only when the owner set them; a missing field means
 // the default.
 
-import type { LineStyleName } from '../indicators/common';
+import type { LineStyleName, LineWidth } from '../indicators/common';
+
+export { LINE_WIDTHS, type LineWidth } from '../indicators/common';
 
 export interface Anchor {
   time: number; // UTC epoch seconds
   price: number;
 }
-
-export const LINE_WIDTHS = [1, 2, 3, 4] as const;
-export type LineWidth = (typeof LINE_WIDTHS)[number];
 
 export interface DrawingStyle {
   color?: string; // #rrggbb
@@ -67,6 +66,7 @@ export type Drawing =
     });
 
 export type DrawingKind = Drawing['kind'];
+export type Frvp = Extract<Drawing, { kind: 'frvp' }>;
 
 export const isAnchor = (value: unknown): value is Anchor =>
   typeof value === 'object' &&

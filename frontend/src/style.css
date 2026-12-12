@@ -14,6 +14,9 @@
   --down: #ef5350;
   --warn: #f5a623;
   --error: #f23645;
+  --error-text: #ffffff; /* on --error */
+  --shadow: rgba(0, 0, 0, 0.4); /* under pop-overs */
+  --backdrop: rgba(0, 0, 0, 0.4); /* behind dialogs */
   /* The pointer over the plot (PLAN.md F9): a small 2 px cross in the text colour,
      with a faint halo so it shows on white bars too. */
   --cross-cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath d='M8 1v14M1 8h14' stroke='%2314171f' stroke-opacity='.55' stroke-width='4'/%3E%3Cpath d='M8 1.5v13M1.5 8h13' stroke='%23d1d4dc' stroke-width='2'/%3E%3C/svg%3E") 8 8;
@@ -107,13 +110,16 @@ body {
   border-color: transparent;
 }
 
-.icon-button:hover:not(:disabled) {
+.icon-button:hover:not(:disabled),
+.scale-corner button:hover:not(:disabled) {
   background: var(--border);
   border-color: transparent;
 }
 
 .icon-button.active,
-.icon-button.active:hover:not(:disabled) {
+.icon-button.active:hover:not(:disabled),
+.scale-corner button.active,
+.scale-corner button.active:hover:not(:disabled) {
   color: var(--active);
   background: var(--active-bg);
   border-color: transparent;
@@ -145,7 +151,7 @@ body {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 2px 8px var(--shadow);
 }
 
 .drawing-bar select {
@@ -180,15 +186,22 @@ body {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 2px 8px var(--shadow);
 }
 
-.drawing-list h4 {
-  margin: 2px 0 6px;
+/* Small section headings: the drawing list, the panel, the dialogs */
+.drawing-list h4,
+.panel-body > header h4,
+.panel-notes > header h4,
+dialog.settings h4 {
   color: var(--muted);
   font-size: 11px;
   font-weight: normal;
   text-transform: uppercase;
+}
+
+.drawing-list h4 {
+  margin: 2px 0 6px;
 }
 
 .drawing-list p {
@@ -303,10 +316,6 @@ button.danger:disabled {
 .panel-body > header h4,
 .panel-notes > header h4 {
   margin: 0;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: normal;
-  text-transform: uppercase;
 }
 
 .symbol-list {
@@ -609,10 +618,6 @@ button.danger:disabled {
   border: 1px solid var(--border);
 }
 
-.notes-preview img {
-  max-width: 100%;
-}
-
 .notes-preview .notes-empty {
   color: var(--muted);
 }
@@ -639,7 +644,7 @@ dialog.notes-full {
 }
 
 dialog.notes-full::backdrop {
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--backdrop);
 }
 
 dialog.notes-full .panel-notes {
@@ -928,7 +933,7 @@ option:disabled {
   background: none;
 }
 
-/* Indicator settings dialog */
+/* Dialogs made by modal() in ui/controls.ts: indicator and drawing settings, confirm, notice */
 
 dialog.settings {
   min-width: 340px;
@@ -940,7 +945,7 @@ dialog.settings {
 }
 
 dialog.settings::backdrop {
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--backdrop);
 }
 
 dialog.settings h3 {
@@ -950,10 +955,6 @@ dialog.settings h3 {
 
 dialog.settings h4 {
   margin: 10px 0 4px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: normal;
-  text-transform: uppercase;
 }
 
 dialog.settings .field,
@@ -1004,7 +1005,7 @@ dialog.settings footer button + button {
 }
 
 button.danger {
-  color: #fff;
+  color: var(--error-text);
   background: var(--error);
   border-color: var(--error);
 }
@@ -1046,14 +1047,7 @@ button.danger {
   height: 14px;
 }
 
+/* Hover and active as the icon buttons, with them above; only the hover text is its own. */
 .scale-corner button:hover:not(:disabled) {
   color: var(--text);
-  background: var(--border);
-  border-color: transparent;
-}
-
-.scale-corner button.active,
-.scale-corner button.active:hover:not(:disabled) {
-  color: var(--active);
-  background: var(--active-bg);
 }

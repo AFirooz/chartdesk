@@ -4,11 +4,14 @@
 
 import type { Step } from '../chart/step';
 import { kindOf } from './kinds';
-import type { Space } from './trend';
 import type { Drawing } from './types';
 
 /** The price change the mouse made from `from` to `to`, as a function of price. */
-export function priceShift(space: Space, from: number, to: number): (price: number) => number {
+export function priceShift(
+  space: 'log' | 'linear',
+  from: number,
+  to: number,
+): (price: number) => number {
   if (space === 'log' && from > 0 && to > 0) return (price) => price * (to / from);
   return (price) => price + (to - from);
 }

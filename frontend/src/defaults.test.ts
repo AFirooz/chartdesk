@@ -37,10 +37,10 @@ describe('defaults', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('starts a new indicator from its saved default, and the built-in one after forgetting it', () => {
-    saveIndicatorDefault('rsi', { inputs: { length: 9, source: 'hl2' }, lines: { rsi: { visible: true, color: '#00ff00' } } });
+    saveIndicatorDefault('rsi', { inputs: { length: 9, source: 'hl2' }, lines: { rsi: { color: '#00ff00' } } });
     const instance = createInstance(rsi);
     expect(instance.inputs).toEqual({ length: 9, source: 'hl2' });
-    expect(instance.lines.rsi).toEqual({ visible: true, color: '#00ff00' });
+    expect(instance.lines.rsi).toEqual({ color: '#00ff00' });
     expect(load('chartdesk.user.indicatorDefaults')).toHaveProperty('rsi'); // in the user file's keys
 
     saveIndicatorDefault('rsi', undefined);

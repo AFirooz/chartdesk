@@ -46,17 +46,18 @@ export function sourceValue(bar: Bar, source: Source): number {
 export const LINE_STYLES = ['solid', 'dashed', 'dotted'] as const;
 export type LineStyleName = (typeof LINE_STYLES)[number];
 
+/** In pixels; for indicator lines and drawings alike. */
+export const LINE_WIDTHS = [1, 2, 3, 4] as const;
+export type LineWidth = (typeof LINE_WIDTHS)[number];
+
 export interface LineSettings {
   color: string; // #rrggbb
-  width: 1 | 2 | 3 | 4;
+  width: LineWidth;
   style: LineStyleName;
-  visible: boolean;
 }
 
-export type LineFormat = Pick<LineSettings, 'color' | 'width' | 'style'>;
-
-/** A line's saved settings: only the format the owner chose; `visible` is always saved. */
-export type LineChoice = Partial<LineFormat> & { visible: boolean };
+/** A line's saved settings: only what the owner chose; the rest is the line's default. */
+export type LineChoice = Partial<LineSettings>;
 
 export type InputValue = number | Source;
 export type Inputs = Record<string, InputValue>;
@@ -117,6 +118,6 @@ export interface IndicatorDef {
   compute(bars: Bar[], inputs: Inputs, step: Step): Record<string, Point[]>;
 }
 
-export function line(color: string, width: LineSettings['width'] = 1): LineSettings {
-  return { color, width, style: 'solid', visible: true };
+export function line(color: string, width: LineWidth = 1): LineSettings {
+  return { color, width, style: 'solid' };
 }

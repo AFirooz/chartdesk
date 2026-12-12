@@ -130,6 +130,47 @@ describe('indicator scripts', () => {
       for (const input of def.inputs) low[input.key] = input.kind === 'source' ? 'close' : input.min;
       expect(() => def.compute(BARS, low, step)).not.toThrow();
     });
+
+    it('computes with any one input large and the rest small, and the other way round', () => {
+      // A fast length above the slow one, a short above the long: odd, but not an error.
+      const numeric = def.inputs.filter((input) => input.kind !== 'source');
+      const large = (input: (typeof numeric)[number]): number => Math.min(input.max, 150);
+      for (const one of numeric) {
+        const mostlySmall: Inputs = {};
+        const mostlyLarge: Inputs = {};
+        for (const input of numeric) {
+          mostlySmall[input.key] = input === one ? large(input) : input.min;
+          mostlyLarge[input.key] = input === one ? input.min : large(input);
+        }
+        expect(() => def.compute(BARS, mostlySmall, step), `${one.key} large`).not.toThrow();
+        expect(() => def.compute(BARS, mostlyLarge, step), `${one.key} small`).not.toThrow();
+      }
+    });
+  });
+});
+
+describe('two lengths the other way round', () => {
+  const byType = (type: string) => SCRIPTS.find((def) => def.type === type)!;
+  /** Every value of every line, by bar time. */
+  const byTime = (output: Record<string, Point[]>): Map<number, number> =>
+    new Map(Object.values(output).flatMap((points) => real(points).map((p) => [p.time, p.value] as const)));
+
+  it.each(['ao', 'ac'])('%s with the fast length above the slow one is the same line upside down', (type) => {
+    const def = byType(type);
+    const usual = byTime(def.compute(BARS, { ...defaults(def), fast: 5, slow: 34 }, step));
+    const swapped = byTime(def.compute(BARS, { ...defaults(def), fast: 34, slow: 5 }, step));
+    expect(swapped.size).toBe(usual.size);
+    expect(swapped.size).toBeGreaterThan(100);
+    for (const [time, value] of usual) expect(swapped.get(time)).toBeCloseTo(-value, 9);
+  });
+
+  it('dma keeps each line on its own length', () => {
+    const def = byType('dma');
+    const usual = def.compute(BARS, { ...defaults(def), short: 10, long: 50 }, step);
+    const swapped = def.compute(BARS, { ...defaults(def), short: 50, long: 10 }, step);
+    expect(real(swapped.short!).length).toBeGreaterThan(100);
+    expect(swapped.short).toEqual(usual.long);
+    expect(swapped.long).toEqual(usual.short);
   });
 });
 

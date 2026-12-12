@@ -10,13 +10,15 @@ import {
   type AssetClass,
   type AssetClassInfo,
   type ChartTimeframe,
+  type SymbolRef,
 } from './api/client';
 import { stepOf } from './chart/step';
 import { Chart } from './chart/chart';
 import { DrawingLayer } from './drawings/layer';
 import type { Drawing } from './drawings/store';
 import { IndicatorLayer } from './indicators/layer';
-import { DEFS, defOf } from './indicators/store';
+import { SCRIPTS } from './indicators/scripts';
+import { defOf } from './indicators/store';
 import {
   checkWorkspaceFile,
   exportWorkspace,
@@ -182,7 +184,7 @@ const scaleCorner = new ScaleCorner(chart.api, {
   onLog: (on) => {
     view.logScale = on;
     applyScale(); // turning log on or off also turns auto on
-    drawings.scaleChanged();
+    drawings.refresh();
   },
   onCountdown: (on) => {
     view.countdown = on;
@@ -279,7 +281,7 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
   onExportWorkspace: () => void exportToFile(),
   onImportWorkspace: importFromFile,
 },
-  DEFS.map((def) => ({ value: def.type, label: def.name, alsoKnownAs: def.alsoKnownAs })),
+  SCRIPTS.map((def) => ({ value: def.type, label: def.name, alsoKnownAs: def.alsoKnownAs })),
   THEME_NAMES.map((name) => ({ value: name, label: THEMES[name].label })),
   savedWhere(),
 );
@@ -319,8 +321,7 @@ function currentSymbol(): string {
 function applyTheme(name: ThemeName): void {
   const next = setTheme(name);
   chart.setTheme(next);
-  indicators.restyle();
-  drawings.restyle();
+  drawings.refresh();
   toolbar.setTheme(next.name);
 }
 
@@ -355,15 +356,36 @@ function save(): void {
 }
 
 let latest = 0;
+/** What the chart shows: the view as of the last load that worked. */
+let shown: (SymbolRef & Pick<View, 'timeframe' | 'extendedHours'>) | undefined;
+
+function syncToolbar(): void {
+  toolbar.setAssetClass(view.assetClass);
+  toolbar.setTimeframe(view.timeframe);
+  toolbar.setExtendedHours(view.extendedHours, view.assetClass === 'equity');
+}
+
+/**
+ * A load failed, so the last chart is still on screen: the view, the toolbar and the
+ * indicators go back to it. Nothing to go back to when the first load fails.
+ */
+function backToShown(): void {
+  if (!shown) return;
+  view.assetClass = shown.assetClass;
+  view.symbols[shown.assetClass] = shown.symbol;
+  view.timeframe = shown.timeframe;
+  view.extendedHours = shown.extendedHours;
+  indicators.setSymbol(shown);
+  chart.resend(); // the indicators dropped the bars when they left this symbol
+  syncToolbar();
+}
 
 async function show(): Promise<void> {
   const request = ++latest;
   const symbol = currentSymbol();
   // Before the bars: the indicators decide how much history to load.
-  indicators.setSymbol(view.assetClass, symbol);
-  toolbar.setAssetClass(view.assetClass);
-  toolbar.setTimeframe(view.timeframe);
-  toolbar.setExtendedHours(view.extendedHours, view.assetClass === 'equity');
+  indicators.setSymbol({ assetClass: view.assetClass, symbol });
+  syncToolbar();
   status('Loading…');
   try {
     const session = view.extendedHours ? 'extended' : 'regular';
@@ -374,11 +396,12 @@ async function show(): Promise<void> {
       session,
     });
     if (request !== latest) return;
+    const current = { assetClass: view.assetClass, symbol: instrument.symbol };
     view.symbols[view.assetClass] = instrument.symbol;
-    view.timeframes[symbolKey({ assetClass: view.assetClass, symbol: instrument.symbol })] =
-      view.timeframe;
-    indicators.setSymbol(view.assetClass, instrument.symbol);
-    panel.setCurrent({ assetClass: view.assetClass, symbol: instrument.symbol });
+    view.timeframes[symbolKey(current)] = view.timeframe;
+    shown = { ...current, timeframe: view.timeframe, extendedHours: view.extendedHours };
+    indicators.setSymbol(current);
+    panel.setCurrent(current);
     toolbar.setInstrument(instrument);
     document.title = `${instrument.symbol} ${TIMEFRAME_LABELS[view.timeframe]}`;
     refreshScale(); // a new chart starts with auto on
@@ -387,6 +410,7 @@ async function show(): Promise<void> {
     keepListedBars(); // after the chart, so fetching ahead does not hold it up
   } catch (error) {
     if (request !== latest) return;
+    backToShown();
     status(error instanceof ApiError ? error.message : String(error), true);
   }
 }

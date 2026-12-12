@@ -8,20 +8,19 @@
 
 import {
   LINE_STYLES,
+  LINE_WIDTHS,
   SOURCES,
   type IndicatorDef,
   type Inputs,
   type LineChoice,
-  type LineFormat,
   type LineSettings,
   type Source,
 } from './common';
-import type { AssetClass } from '../api/client';
+import type { SymbolRef } from '../api/client';
 import { indicatorDefault } from '../defaults';
 import { load, save } from '../storage';
 import { SCRIPTS } from './scripts';
 
-export const DEFS: IndicatorDef[] = SCRIPTS;
 const VERSION = 2; // 1 was a bare array with every line setting saved
 
 /** One indicator on the chart. Several instances of the same type are allowed. */
@@ -35,11 +34,13 @@ export interface Instance {
   height?: number;
 }
 
-/** Pane heights kept between these shares of the price pane. */
-export const PANE_HEIGHT = { min: 0.05, max: 20 };
+/** A pane's height as a share of the price pane's, kept between 0.05 and 20. */
+export function clampPaneHeight(share: number): number {
+  return Math.min(20, Math.max(0.05, share));
+}
 
 export function defOf(type: string): IndicatorDef | undefined {
-  return DEFS.find((def) => def.type === type);
+  return SCRIPTS.find((def) => def.type === type);
 }
 
 /** A new instance: the owner's saved default for the type (defaults.ts), else the built-in settings. */
@@ -69,11 +70,7 @@ export function restore(raw: unknown): Instance | null {
   }
 
   const lines: Record<string, LineChoice> = {};
-  for (const line of def.lines) {
-    const value: Partial<LineChoice> = saved.lines?.[line.key] ?? {};
-    const choice: LineChoice = { visible: true, ...parseFormat(value) };
-    lines[line.key] = choice;
-  }
+  for (const line of def.lines) lines[line.key] = parseChoice(saved.lines?.[line.key]);
 
   const instance: Instance = {
     id: typeof saved.id === 'string' ? saved.id : crypto.randomUUID(),
@@ -84,24 +81,24 @@ export function restore(raw: unknown): Instance | null {
   };
   const height = saved.height;
   if (def.pane && typeof height === 'number' && Number.isFinite(height)) {
-    instance.height = Math.min(PANE_HEIGHT.max, Math.max(PANE_HEIGHT.min, height));
+    instance.height = clampPaneHeight(height);
   }
   return instance;
 }
 
-/** The valid colour, width and style in saved data. */
-function parseFormat(raw: unknown): Partial<LineFormat> {
-  const value = (raw ?? {}) as Partial<LineFormat>;
-  const format: Partial<LineFormat> = {};
-  if (/^#[0-9a-f]{6}$/i.test(value.color ?? '')) format.color = value.color!;
-  if ([1, 2, 3, 4].includes(value.width!)) format.width = value.width!;
-  if (LINE_STYLES.includes(value.style!)) format.style = value.style!;
-  return format;
+/** The valid colour, width and style in saved data; anything else is dropped. */
+function parseChoice(raw: unknown): LineChoice {
+  const value = (raw ?? {}) as LineChoice;
+  const choice: LineChoice = {};
+  if (/^#[0-9a-f]{6}$/i.test(value.color ?? '')) choice.color = value.color!;
+  if (LINE_WIDTHS.includes(value.width!)) choice.width = value.width!;
+  if (LINE_STYLES.includes(value.style!)) choice.style = value.style!;
+  return choice;
 }
 
 /**
- * Before themes every line saved its full settings. A value equal to the line's
- * default was never chosen, so it is dropped and follows the theme from now on.
+ * Version 1 saved every line's full settings. A value equal to the line's default
+ * was never chosen, so it is dropped and the default applies from now on.
  */
 export function migrateV1(raw: unknown): Instance | null {
   const instance = restore(raw);
@@ -126,7 +123,6 @@ export function resolveLines(instances: readonly Instance[]): Map<string, Record
         color: choice.color ?? line.default.color,
         width: choice.width ?? line.default.width,
         style: choice.style ?? line.default.style,
-        visible: choice.visible,
       };
     }
     out.set(instance.id, lines);
@@ -134,11 +130,11 @@ export function resolveLines(instances: readonly Instance[]): Map<string, Record
   return out;
 }
 
-const symbolKey = (assetClass: AssetClass, symbol: string): string =>
+const storageKey = ({ assetClass, symbol }: SymbolRef): string =>
   `chartdesk.indicators.${assetClass}.${symbol}`;
 
 /** A saved set: `{version: 2, instances}`, or a version-1 bare array. */
-export function parseSet(saved: unknown): Instance[] {
+function parseSet(saved: unknown): Instance[] {
   if (Array.isArray(saved)) return saved.map(migrateV1).filter((item) => item !== null);
   const { version, instances } = (saved ?? {}) as { version?: number; instances?: unknown };
   if (version !== VERSION || !Array.isArray(instances)) return [];
@@ -148,11 +144,11 @@ export function parseSet(saved: unknown): Instance[] {
 const wrap = (instances: readonly Instance[]) => ({ version: VERSION, instances });
 
 /** The symbol's own set; none until indicators are added to it. */
-export function loadInstances(assetClass: AssetClass, symbol: string): Instance[] {
-  const own = load(symbolKey(assetClass, symbol));
+export function loadInstances(symbol: SymbolRef): Instance[] {
+  const own = load(storageKey(symbol));
   return own === undefined ? [] : parseSet(own);
 }
 
-export function saveInstances(assetClass: AssetClass, symbol: string, instances: readonly Instance[]): void {
-  save(symbolKey(assetClass, symbol), wrap(instances));
+export function saveInstances(symbol: SymbolRef, instances: readonly Instance[]): void {
+  save(storageKey(symbol), wrap(instances));
 }

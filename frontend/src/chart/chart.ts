@@ -165,8 +165,9 @@ export class Chart {
 
   /**
    * Load and display a symbol. `session`: regular hours only, or with extended hours
-   * (stocks). Rejects with ApiError; the previous chart stays on failure. Bars kept for
-   * a listed symbol draw at once, and the newest bars are fetched and merged in after.
+   * (stocks). Rejects with ApiError; the previous chart stays on failure, live updates
+   * included. Bars kept for a listed symbol draw at once, and the newest bars are fetched
+   * and merged in after.
    */
   async show(key: BarsKey): Promise<Instrument> {
     const generation = ++this.generation;
@@ -177,10 +178,23 @@ export class Chart {
       void this.refresh(generation);
       return kept.instrument;
     }
-    const response = await fetchBars(key, { limit: this.minBars });
+    let response: BarsResponse;
+    try {
+      response = await fetchBars(key, { limit: this.minBars });
+    } catch (error) {
+      // The chart on screen stays. Its live feed stopped counting when this load began
+      // (a new generation), so it starts again.
+      if (generation === this.generation) this.startLive();
+      throw error;
+    }
     if (generation !== this.generation) return response.instrument;
     this.display(key, response);
     return response.instrument;
+  }
+
+  /** Tell the layers the bars again (`onData`), for one that dropped them. */
+  resend(): void {
+    this.emit();
   }
 
   /** Keep the bars of these symbols in the page (the owner's list), fetched ahead. */

@@ -113,7 +113,7 @@ frontend/
   src/
     api/client.ts      # the only file that calls /api
     chart/chart.ts     # chart setup, scale toggle, history loading
-    indicators/        # lsma.ts  smma.ts  ichimoku.ts
+    indicators/        # script.ts (the script API)  scripts/ (the indicators, by category)  layer.ts  store.ts
     drawings/          # line.ts  hline.ts  box.ts  frvp.ts  (one kind each)  kinds.ts  store.ts
     ui/                # toolbar.ts  search.ts
 config.toml            # committed; no secrets
@@ -349,6 +349,8 @@ Matching TradingView's numbers exactly is not required. The result must be deter
 - **POC tie:** nearest the middle of the range, then the lower row.
 - **`value_area`** in the API is a share (0.7), not a percentage. `poc_row` is null and `rows` is empty when the range has no bars.
 - **Range:** `start <= time < end`. The drawing stores an exclusive end (last clicked bar plus one bar), so the range means the same thing on every timeframe.
+- **On screen (2026-12-12):** the box runs from the left edge of the first bar in the range to the right edge of the last one. Next to a closed market these are found by bar, not by time: an exclusive end inside the closure (Saturday, for a range ending on Friday's daily bar) belongs to the last bar before it, and a start inside it (a daily range seen on 1h) to the first bar after it. Before this the box stopped one bar short of a Friday, and started one bar early.
+- **Retry (2026-12-12):** a failed profile fetch is tried again every 15 s for as long as the profile is drawn, with its message kept on the profile meanwhile. Not for errors a retry cannot cure (`not_configured`, `auth_required`, `unknown_symbol`).
 - **Cache:** a profile range that ends within 5,000 bars below the cached run extends that run, so dragging an edge refetches only the new bars.
 - **Selecting:** a profile is hit on its two edges and its histogram, not its whole box, so the chart can be panned from inside a wide profile.
 
@@ -595,6 +597,7 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
   - Indicators: `chartdesk.indicators.{assetClass}.{symbol}`; any change saves the symbol's own set, an empty one too. Old `chartdesk.indicators.default` and `chartdesk.indicators` keys are no longer read (left in storage, not deleted).
   - Timeframe per symbol: `timeframes` in `chartdesk.view`, keyed `assetClass:symbol`. Opening a symbol with none keeps the current timeframe.
   - The indicator set switches before the bars are fetched, because it decides how much history to load.
+  - **A load that fails (2026-12-12):** the last chart stays on screen, so the indicators, the toolbar (asset class, timeframe, EXT) and the saved view go back to it, and its live updates go on. Before this the failed symbol's indicator set stayed in place over the old candles, and the old chart stopped updating.
   - The drawing list stays a pop-over from the left toolbar; moving it into the panel is left for the owner to ask.
   - The asset-class select and search box in the panel were removed (owner, 2026-12-10): "+" is the only way to add, so a symbol is added by opening it first.
 
@@ -749,7 +752,7 @@ The owner (2026-12-10): a collection of indicators he does not have to define or
   - **Skipped:** VWAP (the library's is cumulative from the first loaded bar, so it would change as history loads; TradingView resets it each session); Swing High/Low, ZigZag, Breakout Bar Low and Higher Low Trail (sparse points or signals, not lines). The rest of the library needs a pane (F11).
   - A script that throws while computing draws nothing and logs the error; the other indicators are unaffected.
   - Indicators menu: a filter box at the top (every typed word must appear; Enter adds the first match).
-  - Tests (`scripts.test.ts`): a committed snapshot of every script's values over 200 made-up daily bars (`__snapshots__/scripts.txt`, 10 significant digits); per script: every line draws, every value sits on a bar time or a step past the last bar, the same inputs and lines at the smallest and largest inputs, no failure at the smallest inputs; the adapter (stability, input shapes, gaps, shifts); identities (every average flat on a flat series except MAMA, SMA 1 equals the source); LSMA, SMMA and Ichimoku against `lsma.ts`, `smma.ts` and `ichimoku.ts`.
+  - Tests (`scripts.test.ts`): a committed snapshot of every script's values over 200 made-up daily bars (`__snapshots__/scripts.txt`, 10 significant digits); per script: every line draws, every value sits on a bar time or a step past the last bar, the same inputs and lines at the smallest and largest inputs, no failure at the smallest inputs, nor with any one input large and the rest small or the other way round (2026-12-12: AO and AC with the fast length above the slow one are the same line upside down, and DMA keeps each line on its own length; the library takes the shorter length first and threw otherwise); the adapter (stability, input shapes, gaps, shifts); identities (every average flat on a flat series except MAMA, SMA 1 equals the source); LSMA, SMMA and Ichimoku against `lsma.ts`, `smma.ts` and `ichimoku.ts`.
 
 ### F11. Pane below the chart
 
@@ -764,10 +767,10 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
 - **What ships:** the library's remaining indicators that draw as lines or histograms in a pane (RSI, MACD, Stochastic, ATR, ADX, CCI, OBV, MFI and so on), each one a script, each in the F10 snapshot.
 - **Done when:** RSI and MACD show in panes below in both themes, with settings, hide, remove and resize; panes survive reload and a symbol switch; the price pane's log toggle, drawings and volume profile work as before.
 - **As built (2026-12-11):** 86 pane scripts, so 121 indicators in all.
-  - Script API: `s.pane({ format })` (`'price'`, `'compact'` for volumes, or a number of decimals; default 2), `s.level(value)`, `s.histogram(key, label, values, colour)`, `s.apply(indicator, values)` (a library indicator over another one's values, for signal lines) and `s.when(values, keep)` (splits values so each part has its colour). `IndicatorDef` gains `pane` and `levels(inputs)`; `LineDef` gains `kind: 'histogram'`.
+  - Script API: `s.pane({ format })` (`'price'`, `'compact'` for volumes, or a number of decimals; default 2), `s.level(value)`, `s.histogram(key, label, values, colour)`, `s.apply(indicator, values)` (a library indicator over another one's values, for signal lines) and `s.when(values, keep)` (splits values so each part has its colour). `IndicatorDef` gains `pane` and `levels(inputs)`; `LineDef` gains `kind: 'histogram'`. Shorthand (2026-12-12): `s.input.int`'s range is 1 to 2000 when left out, `s.histogramBySign(values)` is the green and red pair around zero, and `script.ts` names the four usual colours (`BLUE`, `GREEN`, `RED`, `ORANGE`).
   - Histograms are two series: positive and negative (MACD, TTM squeeze, WAE, derivative oscillator), rising and falling (Awesome, Accelerator) or up and down bars (Volume). The settings dialog shows only colour for them.
   - Layer: a pane script's series go in a new pane at the bottom (`addSeries(..., paneIndex)`), so panes follow the order indicators were added; the library removes a pane when its last series goes. Levels are dashed price lines on the first series, kept in view by its autoscale. Values read in the pane's format in the legend and on its scale.
-  - Heights: the pane's stretch factor as a share of the price pane's (`Instance.height`, 0.05 to 20, default 0.3), read after each drag (pointerup) and set when the pane is created.
+  - Heights: the pane's stretch factor as a share of the price pane's (`Instance.height`, 0.05 to 20, default 0.3), read after each drag (pointerup) and set when the pane is created. Reset in the settings dialog keeps it (2026-12-12).
   - Crosshair: one `CrosshairLines` per pane (series primitive, bottom z-order); the vertical line in every pane, the horizontal one only in the pane under the mouse (`paneIndex`). Detached by hand before a pane's series are removed: the library does not detach primitives on `removeSeries`, and a listener that throws stops the chart's later ones.
   - Legend: a pane's row sits in its own box at the pane's top-left (`pane.getHTMLElement()`), moved on render, on resize and every frame while a separator is dragged.
   - Drawings use the price pane's height (`panes()[0].getHeight()`), so clicks in a pane below draw nothing.
@@ -775,7 +778,7 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
   - Scaling: ROC is shown in percent (the library gives a fraction); Stochastic RSI's K and D are SMAs of the library's raw value times 100, as on TradingView. OBV, A/D, PVT and Williams A/D are cumulative from the first loaded bar.
   - **Skipped:** TD Sequential (counts), Swing Index and Accumulative Swing Index (a futures limit move), Market Facilitation Index (meant as coloured bars).
   - **Library definitions (owner, 2026-12-11):** SMMA, LSMA and Ichimoku now use the library fully, under its names: "Wilder's Smoothed Moving Average (SMMA)" (`WSMA`), "Linear Regression (LSMA)" (`LinearRegression`'s `prediction`, the fitted line one bar ahead; the offset input is gone) and "Ichimoku Cloud" (`IchimokuCloud`: lines start when the 52-bar window is full; no displacement, no Chikou). Types, the remaining input keys and the line keys are unchanged, so saved charts load. Our own `lsma.ts`, `smma.ts`, `ichimoku.ts` and their reference tests are removed. Scripts take `alsoKnownAs` (other names, not shown), which the menu filter matches too (an exact other name ranks first, one it starts with next); set on these three and on Momentum (MOM, MTM).
-  - **No per-line show switch (owner, 2026-12-11):** removed from the settings dialog, and a single line is not named there. `restore` makes every line visible, so a line hidden before shows again; the legend's hide acts on the whole indicator.
+  - **No per-line show switch (owner, 2026-12-11):** removed from the settings dialog, and a single line is not named there. A line's saved `visible` is dropped on load (the field is gone from the code, 2026-12-12), so a line hidden before shows again; the legend's hide acts on the whole indicator.
   - **Files (owner, 2026-12-11):** the scripts are grouped by category instead of one file each: `moving-averages.ts`, `bands-and-stops.ts`, `oscillators-part1.ts` and `-part2.ts` (split by name, a file past about 30 scripts gets parts), `trend-strength.ts`, `volatility.ts` and `volume.ts`, one `export const` per script. `scripts/index.ts` loads every export of every file (`import.meta.glob`), so a new script needs no list entry, and it throws if two share a type. No index of which file holds what: grep for the type, e.g. `grep -rn "type: 'rsi'" frontend/src/indicators/scripts`.
 
 ### F12. Price axis corner: auto, log, bar countdown (owner, 2026-12-11)

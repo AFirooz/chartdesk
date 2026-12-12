@@ -6,9 +6,10 @@
 // cloud and the volume profile have the same colours in every theme; a new
 // drawing gets the theme's drawing colour, saved with it, and keeps it.
 
+import { channels } from './color';
 import { loadText, saveText } from './storage';
 
-export const THEME_NAMES =['dark', 'mono'] as const;
+export const THEME_NAMES = ['dark', 'mono'] as const;
 export type ThemeName = (typeof THEME_NAMES)[number];
 
 export interface Theme {
@@ -36,7 +37,7 @@ export interface Theme {
   overlay: { background: string; text: string };
 }
 
-export const DARK: Theme = {
+const DARK: Theme = {
   name: 'dark',
   label: 'Dark',
   chart: {
@@ -56,7 +57,7 @@ export const DARK: Theme = {
   overlay: { background: 'rgba(20, 23, 31, 0.85)', text: '#d1d4dc' },
 };
 
-export const MONO: Theme = {
+const MONO: Theme = {
   name: 'mono',
   label: 'Mono',
   chart: {
@@ -105,7 +106,6 @@ export function applyPageTheme(): void {
 
 /** Black or white, whichever reads better on this #rrggbb background. */
 export function textOn(background: string): string {
-  const value = Number.parseInt(background.slice(1), 16);
-  const [r, g, b] = [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+  const [r, g, b] = channels(background);
   return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#000000' : '#ffffff';
 }

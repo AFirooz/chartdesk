@@ -19,7 +19,7 @@ import type {
   Time,
 } from 'lightweight-charts';
 
-const DASH = [6, 6]; // the library's large dashes, in pixels at 1x
+const DASH = [5, 6]; // px on, px off at 1x: the owner's TradingView layout (PLAN.md, Target look)
 
 export class CrosshairLines implements ISeriesPrimitive<Time> {
   private at?: { x: number; y?: number };

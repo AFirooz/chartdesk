@@ -18,7 +18,7 @@ import {
   withStyle,
 } from './style';
 import { textOn } from '../theme';
-import { trendPath } from './trend';
+import { trendSegment } from './trend';
 
 const HOUR = 3600;
 const STEP = fixedStep(HOUR);
@@ -32,7 +32,6 @@ function viewOf(log: boolean): View {
     width: 300,
     height: 200,
     barWidth: 10,
-    log,
   };
 }
 const linear = viewOf(false);
@@ -49,30 +48,25 @@ const line = (a: [number, number], b: [number, number], extra: Partial<Drawing> 
 
 describe('trend line path', () => {
   it('is the segment between the anchors when not extended', () => {
-    expect(trendPath(line([2, 10], [10, 90]), linear)).toEqual([
-      [
-        { x: 20, y: 190 },
-        { x: 100, y: 110 },
-      ],
+    expect(trendSegment(line([2, 10], [10, 90]), linear)).toEqual([
+      { x: 20, y: 190 },
+      { x: 100, y: 110 },
     ]);
   });
 
   it('extends right, left and both ways past the anchors, on the same straight line', () => {
-    const right = trendPath(line([2, 10], [10, 90], { extend: 'right' }), linear)[0]!.at(-1);
+    const right = trendSegment(line([2, 10], [10, 90], { extend: 'right' }), linear)![1];
     expect(right).toEqual({ x: 310, y: 200 - 300 }); // slope 1 price per px
-    const left = trendPath(line([2, 10], [10, 90], { extend: 'left' }), linear)[0]![0];
+    const left = trendSegment(line([2, 10], [10, 90], { extend: 'left' }), linear)![0];
     expect(left).toEqual({ x: -10, y: 200 + 20 });
-    const [both] = trendPath(line([10, 90], [2, 10], { extend: 'both' }), linear); // anchors either way round
+    const both = trendSegment(line([10, 90], [2, 10], { extend: 'both' }), linear); // anchors either way round
     expect(both!.map((point) => point.x)).toEqual([-10, 310]);
   });
 
   it('follows the chart: straight on screen in log mode too', () => {
-    const runs = trendPath(line([0, 10], [10, 1000]), logView);
-    expect(runs).toEqual([
-      [
-        { x: 0, y: 150 },
-        { x: 100, y: 50 },
-      ],
+    expect(trendSegment(line([0, 10], [10, 1000]), logView)).toEqual([
+      { x: 0, y: 150 },
+      { x: 100, y: 50 },
     ]);
   });
 

@@ -3,7 +3,7 @@
 //
 // The drawing stores only the range and options. The profile itself comes from
 // the backend, which uses finer bars than the chart shows, and is refetched when
-// the range or options change.
+// the range or options change, and again after a pause when a fetch failed.
 
 import {
   ApiError,
@@ -16,23 +16,37 @@ import {
 } from '../api/client';
 import type { Step } from '../chart/step';
 import { theme } from '../theme';
-import { HIT_DISTANCE, indexToTime, timeToIndex, type Tool, type View } from './geometry';
+import {
+  HIT_DISTANCE,
+  PREVIEW_ID,
+  indexToTime,
+  startIndex,
+  timeToIndex,
+  type Tool,
+  type View,
+} from './geometry';
 import type { Kind } from './kind';
-import { dashFor } from './style';
-import { PROFILE_FILLS, type Drawing } from './types';
+import { crisp, dashFor } from './style';
+import { PROFILE_FILLS, type Frvp } from './types';
 
-export type Frvp = Extract<Drawing, { kind: 'frvp' }>;
-
-export const FRVP_DEFAULTS = { rows: 32, valueArea: 0.7 };
+const FRVP_DEFAULTS = { rows: 32, valueArea: 0.7 };
 const REFETCH_DELAY_MS = 300; // while an edge is being dragged
+const RETRY_MS = 15_000; // after a failed fetch
+/** Errors a retry cannot cure: the owner has to change something first. */
+const LASTING = ['not_configured', 'auth_required', 'unknown_symbol'];
 const WIDEST_ROW = 0.3; // the longest row, as a share of the range's width
 const MIN_HISTOGRAM = 60; // px; a narrow range still gets a readable histogram
 const LABEL_HEIGHT = 14; // px, with its background
-export const MIN_BARS = 2; // the fewest bars a profile covers
+const MIN_BARS = 2; // the fewest bars a profile covers
 
-/** Indices of the first and last bar in the range (the end is exclusive). Outside the loaded bars they step the timeframe. */
+/**
+ * Indices of the first and last bar in the range (the end is exclusive). Outside the
+ * loaded bars they step the timeframe. Next to a closed market the range still starts
+ * and ends on its own bars: a start inside the closure is the first bar after it, an
+ * end inside it the last bar before it.
+ */
 function barRange(drawing: Frvp, bars: Bar[], step: Step): [first: number, last: number] {
-  return [timeToIndex(bars, step, drawing.start), timeToIndex(bars, step, drawing.end - 1)];
+  return [startIndex(bars, step, drawing.start), timeToIndex(bars, step, drawing.end - 1)];
 }
 
 /**
@@ -68,16 +82,23 @@ interface Entry {
   profile?: VolumeProfile;
   error?: string;
   timer?: number;
+  /** After a failed fetch: when to fetch again, if the profile is still drawn then. */
+  retryAt?: number;
 }
 
-/** Profiles by drawing id, fetched as needed. Shows the old one while a new one loads. */
+/**
+ * Profiles by drawing id, fetched as needed. Shows the old one while a new one loads.
+ * A failed fetch is tried again every RETRY_MS for as long as the profile is drawn.
+ */
 export class ProfileCache {
   private readonly entries = new Map<string, Entry>();
 
   constructor(
     /** The symbol on the chart and its trading hours; undefined before the first bars. */
     private readonly target: () => (SymbolRef & { session: Session }) | undefined,
+    /** Something changed: draw again. */
     private readonly onLoad: () => void,
+    private readonly fetch = fetchVolumeProfile,
   ) {}
 
   get(drawing: Frvp): Entry | undefined {
@@ -86,27 +107,34 @@ export class ProfileCache {
     const { start, end, rows, valueArea } = drawing;
     const key = [symbolKey(target), target.session, start, end, rows, valueArea].join('|');
     let entry = this.entries.get(drawing.id);
-    if (entry?.key === key) return entry;
+    const retry = entry?.retryAt !== undefined && Date.now() >= entry.retryAt;
+    if (entry?.key === key && !retry) return entry;
 
     window.clearTimeout(entry?.timer);
-    entry = { key, profile: entry?.profile };
+    // The message stays up through a retry, so it does not flicker to "Loading…".
+    entry = { key, profile: entry?.profile, error: retry ? entry?.error : undefined };
     this.entries.set(drawing.id, entry);
     const current = entry;
     current.timer = window.setTimeout(
       () => {
-        fetchVolumeProfile(target, { start, end, rows, valueArea })
+        this.fetch(target, { start, end, rows, valueArea })
           .then((profile) => {
             current.profile = profile;
             current.error = undefined;
           })
           .catch((error: unknown) => {
             current.error = error instanceof ApiError ? error.message : 'Could not load';
+            if (error instanceof ApiError && LASTING.includes(error.code)) return;
+            // The redraw asks for the profile again, which fetches it; a profile no
+            // longer drawn (deleted, hidden) is not asked for, so its retries end.
+            current.retryAt = Date.now() + RETRY_MS;
+            current.timer = window.setTimeout(this.onLoad, RETRY_MS);
           })
           .finally(() => {
             if (this.entries.get(drawing.id) === current) this.onLoad();
           });
       },
-      current.profile ? REFETCH_DELAY_MS : 0,
+      current.profile && !retry ? REFETCH_DELAY_MS : 0,
     );
     return entry;
   }
@@ -125,8 +153,15 @@ interface Frame {
   bottom: number;
 }
 
-/** `bars`: the chart's loaded bars. Picked edges land on them, at least MIN_BARS apart. */
-export function createFrvpTool(profiles: ProfileCache, bars: () => Bar[]): Tool<Frvp> {
+/**
+ * `chart`: the chart's loaded bars and its timeframe's step; undefined before the first
+ * bars. Picked edges land on the loaded bars, at least MIN_BARS apart.
+ */
+export function createFrvpTool(
+  profiles: ProfileCache,
+  chart: () => { bars: Bar[]; step: Step } | undefined,
+): Tool<Frvp> {
+  const bars = (): Bar[] => chart()?.bars ?? [];
   /** A picked time as a bar index, on the loaded bars. */
   const pick = (time: number, step: Step): number => {
     const loaded = bars();
@@ -137,20 +172,29 @@ export function createFrvpTool(profiles: ProfileCache, bars: () => Bar[]): Tool<
 
   /** The box on screen: the time range across, the profile's price range (or the pane) down. */
   const frame = (drawing: Frvp, view: View, profile?: VolumeProfile): Frame | null => {
-    const start = view.x(drawing.start);
-    const end = view.x(drawing.end);
+    const shown = chart();
+    if (!shown) return null;
+    // By bar, not by time: the exclusive end, or a start made on a finer timeframe,
+    // can fall in a closed market, where a time is placed on the bar before the closure.
+    const [first, last] = barRange(drawing, shown.bars, shown.step);
+    const start = view.x(indexToTime(shown.bars, shown.step, first));
+    const end = view.x(indexToTime(shown.bars, shown.step, last));
     if (start === null || end === null) return null;
-    // x() is a bar's centre; the range runs from the first bar's left edge. On a
-    // coarser timeframe both ends can land on one bar, so keep at least a bar's width.
+    // x() is a bar's centre; the range runs from the first bar's left edge to the last
+    // bar's right edge. A range with no bar of its own here still gets a bar's width.
     const left = start - view.barWidth / 2;
-    const right = Math.max(end - view.barWidth / 2, left + view.barWidth);
+    const right = Math.max(end + view.barWidth / 2, left + view.barWidth);
     const top = profile?.rows.length ? view.y(profile.price_high) : 0;
     const bottom = profile?.rows.length ? view.y(profile.price_low) : view.height;
     return top === null || bottom === null ? null : { left, right, top, bottom };
   };
 
+  /** The profile to draw; none for the one being placed, which is not fetched. */
+  const entryOf = (drawing: Frvp): ReturnType<ProfileCache['get']> =>
+    drawing.id === PREVIEW_ID ? undefined : profiles.get(drawing);
+
   const placed = (drawing: Frvp, view: View): Frame | null =>
-    frame(drawing, view, drawing.id === 'preview' ? undefined : profiles.get(drawing)?.profile);
+    frame(drawing, view, entryOf(drawing)?.profile);
 
   return {
     clicks: 2,
@@ -197,24 +241,23 @@ export function createFrvpTool(profiles: ProfileCache, bars: () => Bar[]): Tool<
       return nearEdge(box.left) || nearEdge(box.right) || inHistogram;
     },
     draw: (context, drawing, view) => {
-      const entry = drawing.id === 'preview' ? undefined : profiles.get(drawing);
+      const entry = entryOf(drawing);
       const profile = entry?.profile;
       const box = frame(drawing, view, profile);
       if (!box) return;
       const width = box.right - box.left;
-      const colors = COLORS;
 
       const clear = new Set(drawing.clear);
       if (!clear.has('box')) {
-        context.fillStyle = colors.box;
+        context.fillStyle = COLORS.box;
         context.fillRect(box.left, box.top, width, box.bottom - box.top);
       }
-      context.strokeStyle = colors.edge;
+      context.strokeStyle = COLORS.edge;
       context.lineWidth = 1;
       for (const x of [box.left, box.right]) {
         context.beginPath();
-        context.moveTo(Math.round(x) + 0.5, box.top);
-        context.lineTo(Math.round(x) + 0.5, box.bottom);
+        context.moveTo(crisp(x, 1), box.top);
+        context.lineTo(crisp(x, 1), box.bottom);
         context.stroke();
       }
 
@@ -234,7 +277,7 @@ export function createFrvpTool(profiles: ProfileCache, bars: () => Bar[]): Tool<
         context.fillStyle = theme().overlay.text;
         context.fillText(text, box.left + 4, y + LABEL_HEIGHT / 2);
       };
-      if (!profile) return label(entry?.error ?? (drawing.id === 'preview' ? '' : 'Loading…'));
+      if (!profile) return label(entry?.error ?? (drawing.id === PREVIEW_ID ? '' : 'Loading…'));
       if (profile.rows.length === 0 || profile.poc_row === null) return label('No data in range');
 
       const largest = Math.max(...profile.rows.map((row) => row.up + row.down));
@@ -250,9 +293,9 @@ export function createFrvpTool(profiles: ProfileCache, bars: () => Bar[]): Tool<
           row.price_low >= profile.val - hairline && row.price_high <= profile.vah + hairline;
         if (clear.has(inValueArea ? 'valueArea' : 'outside')) continue;
         const up = row.up * scale;
-        context.fillStyle = inValueArea ? colors.valueAreaUp : colors.up;
+        context.fillStyle = inValueArea ? COLORS.valueAreaUp : COLORS.up;
         context.fillRect(box.left, top, up, height);
-        context.fillStyle = inValueArea ? colors.valueAreaDown : colors.down;
+        context.fillStyle = inValueArea ? COLORS.valueAreaDown : COLORS.down;
         context.fillRect(box.left + up, top, row.down * scale, height);
       }
 
@@ -263,16 +306,16 @@ export function createFrvpTool(profiles: ProfileCache, bars: () => Bar[]): Tool<
         context.lineWidth = lineWidth;
         context.setLineDash(dash);
         context.beginPath();
-        context.moveTo(box.left, Math.round(y) + 0.5);
-        context.lineTo(box.right, Math.round(y) + 0.5);
+        context.moveTo(box.left, crisp(y, lineWidth));
+        context.lineTo(box.right, crisp(y, lineWidth));
         context.stroke();
         context.setLineDash([]);
       };
       const poc = profile.rows[profile.poc_row]!;
       const dash = dashFor('dotted', 1);
-      level(profile.vah, 1, colors.levels, dash);
-      level(profile.val, 1, colors.levels, dash);
-      level((poc.price_low + poc.price_high) / 2, 2, colors.poc, []);
+      level(profile.vah, 1, COLORS.levels, dash);
+      level(profile.val, 1, COLORS.levels, dash);
+      level((poc.price_low + poc.price_high) / 2, 2, COLORS.poc, []);
 
       const tags = [profile.timeframe_used + ' bars'];
       if (profile.volume_kind === 'tick') tags.push('tick volume');
@@ -320,6 +363,5 @@ export const frvpKind: Kind<Frvp> = {
   describe: (drawing) => `${isoDate(drawing.start)} to ${isoDate(drawing.end - 1)}`,
   // The first and last bar, when the owner asked for the dates.
   timeLabels: (drawing, step) => (drawing.dates ? [drawing.start, step.add(drawing.end, -1)] : []),
-  tool: (host) =>
-    createFrvpTool(new ProfileCache(host.context, host.redraw), () => host.context()?.bars ?? []),
+  tool: (host) => createFrvpTool(new ProfileCache(host.context, host.redraw), host.context),
 };

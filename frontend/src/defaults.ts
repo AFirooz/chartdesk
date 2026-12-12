@@ -73,7 +73,7 @@ export function saveDrawingDefault(kind: DrawingKind, value: DrawingDefault | un
 }
 
 /** The drawing with its settings cleared to the built-in ones (no style, no options). */
-export function withoutSettings(drawing: Drawing): Drawing {
+function withoutSettings(drawing: Drawing): Drawing {
   const out = { ...drawing } as unknown as Record<string, unknown>;
   const kind = kindOf(drawing.kind);
   for (const field of kind.settings) delete out[field];

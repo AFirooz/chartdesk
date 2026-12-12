@@ -27,7 +27,7 @@ import {
   WSMA,
   ZLEMA,
 } from 'trading-signals';
-import { script } from '../script';
+import { BLUE, GREEN, RED, script } from '../script';
 
 // Bill Williams' Alligator: smoothed averages of the bar's midpoint. The library
 // delays each line by its shift, so a line ends on the last bar instead of being
@@ -35,11 +35,11 @@ import { script } from '../script';
 
 
 export const alligator = script({ type: 'alligator', name: 'Williams Alligator', short: 'Alligator' }, (s) => {
-  const jaw = s.input.int('jaw', 'Jaw length', 13, { min: 1, max: 2000 });
+  const jaw = s.input.int('jaw', 'Jaw length', 13);
   const jawShift = s.input.int('jawShift', 'Jaw offset', 8, { min: 0, max: 500 });
-  const teeth = s.input.int('teeth', 'Teeth length', 8, { min: 1, max: 2000 });
+  const teeth = s.input.int('teeth', 'Teeth length', 8);
   const teethShift = s.input.int('teethShift', 'Teeth offset', 5, { min: 0, max: 500 });
-  const lips = s.input.int('lips', 'Lips length', 5, { min: 1, max: 2000 });
+  const lips = s.input.int('lips', 'Lips length', 5);
   const lipsShift = s.input.int('lipsShift', 'Lips offset', 3, { min: 0, max: 500 });
   s.warmup(Math.max(jaw, teeth, lips) * 7);
   const out = s.run(
@@ -52,13 +52,13 @@ export const alligator = script({ type: 'alligator', name: 'Williams Alligator',
       lipsShift,
     }),
   );
-  s.plot('jaw', 'Jaw', s.pick(out, 'jaw'), '#2962ff');
+  s.plot('jaw', 'Jaw', s.pick(out, 'jaw'), BLUE);
   s.plot('teeth', 'Teeth', s.pick(out, 'teeth'), '#e91e63');
   s.plot('lips', 'Lips', s.pick(out, 'lips'), '#66bb6a');
 });
 
 export const alma = script({ type: 'alma', name: 'Arnaud Legoux Moving Average (ALMA)', short: 'ALMA' }, (s) => {
-  const length = s.input.int('length', 'Length', 9, { min: 1, max: 2000 });
+  const length = s.input.int('length', 'Length', 9);
   const offset = s.input.float('offset', 'Offset', 0.85, { min: 0, max: 1, step: 0.05 });
   const sigma = s.input.float('sigma', 'Sigma', 6, { min: 0.1, max: 100, step: 0.5 });
   const source = s.input.source('source', 'Source', 'close');
@@ -66,26 +66,28 @@ export const alma = script({ type: 'alma', name: 'Arnaud Legoux Moving Average (
 });
 
 export const dema = script({ type: 'dema', name: 'Double Exponential Moving Average (DEMA)', short: 'DEMA' }, (s) => {
-  const length = s.input.int('length', 'Length', 20, { min: 1, max: 2000 });
+  const length = s.input.int('length', 'Length', 20);
   const source = s.input.source('source', 'Source', 'close');
   s.warmup(length * 6);
   s.plot('dema', 'DEMA', s.run(new DEMA(length), source), '#e91e63', 2);
 });
 
 export const dma = script({ type: 'dma', name: 'Dual Moving Average (DMA)', short: 'DMA' }, (s) => {
-  const short = s.input.int('short', 'Short length', 10, { min: 1, max: 2000 });
-  const long = s.input.int('long', 'Long length', 50, { min: 1, max: 2000 });
+  const short = s.input.int('short', 'Short length', 10);
+  const long = s.input.int('long', 'Long length', 50);
   const source = s.input.source('source', 'Source', 'close');
-  const out = s.run(new DMA(short, long), source);
-  s.plot('short', 'Short', s.pick(out, 'short'), '#26a69a', 2);
-  s.plot('long', 'Long', s.pick(out, 'long'), '#ef5350', 2);
+  // The library takes the shorter length first; each line keeps the length it was given.
+  const swapped = short > long;
+  const out = s.run(new DMA(Math.min(short, long), Math.max(short, long)), source);
+  s.plot('short', 'Short', s.pick(out, swapped ? 'long' : 'short'), GREEN, 2);
+  s.plot('long', 'Long', s.pick(out, swapped ? 'short' : 'long'), RED, 2);
 });
 
 // Seeded with the first value, not an SMA: the first bars after the warm-up can differ slightly from TradingView.
 
 
 export const ema = script({ type: 'ema', name: 'Exponential Moving Average (EMA)', short: 'EMA' }, (s) => {
-  const length = s.input.int('length', 'Length', 20, { min: 1, max: 2000 });
+  const length = s.input.int('length', 'Length', 20);
   const source = s.input.source('source', 'Source', 'close');
   s.warmup(length * 4);
   s.plot('ema', 'EMA', s.run(new EMA(length), source), '#ff9800', 2);
@@ -143,12 +145,12 @@ export const mama = script({ type: 'mama', name: 'MESA Adaptive Moving Average (
   const source = s.input.source('source', 'Source', 'close');
   s.warmup(200);
   const out = s.run(new MAMA({ fastLimit: fast, slowLimit: slow }), source);
-  s.plot('mama', 'MAMA', s.pick(out, 'mama'), '#ef5350', 2);
+  s.plot('mama', 'MAMA', s.pick(out, 'mama'), RED, 2);
   s.plot('fama', 'FAMA', s.pick(out, 'fama'), '#42a5f5', 2);
 });
 
 export const mcginley = script({ type: 'mcginley', name: 'McGinley Dynamic', short: 'McGinley' }, (s) => {
-  const length = s.input.int('length', 'Length', 14, { min: 1, max: 2000 });
+  const length = s.input.int('length', 'Length', 14);
   const source = s.input.source('source', 'Source', 'close');
   s.warmup(length * 4);
   s.plot('mcginley', 'McGinley', s.run(new McGinleyDynamic(length), source), '#607d8b', 2);
@@ -158,16 +160,16 @@ export const mcginley = script({ type: 'mcginley', name: 'McGinley Dynamic', sho
 
 
 export const rma = script({ type: 'rma', name: 'Running Moving Average (RMA)', short: 'RMA' }, (s) => {
-  const length = s.input.int('length', 'Length', 14, { min: 1, max: 2000 });
+  const length = s.input.int('length', 'Length', 14);
   const source = s.input.source('source', 'Source', 'close');
   s.warmup(length * 7);
   s.plot('rma', 'RMA', s.run(new RMA(length), source), '#8bc34a', 2);
 });
 
 export const sma = script({ type: 'sma', name: 'Simple Moving Average (SMA)', short: 'SMA' }, (s) => {
-  const length = s.input.int('length', 'Length', 20, { min: 1, max: 2000 });
+  const length = s.input.int('length', 'Length', 20);
   const source = s.input.source('source', 'Source', 'close');
-  s.plot('sma', 'SMA', s.run(new SMA(length), source), '#2962ff', 2);
+  s.plot('sma', 'SMA', s.run(new SMA(length), source), BLUE, 2);
 });
 
 export const sma15 = script({ type: 'sma15', name: "Spencer's 15-Point Moving Average", short: 'SMA15' }, (s) => {
@@ -186,7 +188,7 @@ export const smma = script(
     alsoKnownAs: ['WSMA', 'WWS', 'MEMA', 'Smoothed Moving Average'],
   },
   (s) => {
-    const length = s.input.int('length', 'Length', 7, { min: 1, max: 2000 });
+    const length = s.input.int('length', 'Length', 7);
     const source = s.input.source('source', 'Source', 'close');
     s.warmup(length * 7); // the seed's weight is then under 0.1%
     s.plot('smma', 'WSMA', s.run(new WSMA(length), source), '#4caf50', 2);
@@ -201,7 +203,7 @@ export const superSmoother = script({ type: 'supersmoother', name: 'Ehlers Super
 });
 
 export const t3 = script({ type: 't3', name: 'Tillson T3 Moving Average', short: 'T3' }, (s) => {
-  const length = s.input.int('length', 'Length', 5, { min: 1, max: 2000 });
+  const length = s.input.int('length', 'Length', 5);
   const factor = s.input.float('volumeFactor', 'Volume factor', 0.7, { min: 0, max: 1, step: 0.05 });
   const source = s.input.source('source', 'Source', 'close');
   s.warmup(length * 12); // six chained EMAs
@@ -209,7 +211,7 @@ export const t3 = script({ type: 't3', name: 'Tillson T3 Moving Average', short:
 });
 
 export const tema = script({ type: 'tema', name: 'Triple Exponential Moving Average (TEMA)', short: 'TEMA' }, (s) => {
-  const length = s.input.int('length', 'Length', 20, { min: 1, max: 2000 });
+  const length = s.input.int('length', 'Length', 20);
   const source = s.input.source('source', 'Source', 'close');
   s.warmup(length * 8);
   s.plot('tema', 'TEMA', s.run(new TEMA(length), source), '#9c27b0', 2);
@@ -232,12 +234,12 @@ export const vidya = script({ type: 'vidya', name: 'Variable Index Dynamic Avera
 
 
 export const vwma = script({ type: 'vwma', name: 'Volume Weighted Moving Average (VWMA)', short: 'VWMA' }, (s) => {
-  const length = s.input.int('length', 'Length', 20, { min: 1, max: 2000 });
+  const length = s.input.int('length', 'Length', 20);
   s.plot('vwma', 'VWMA', s.run(new VWMA(length)), '#5c6bc0', 2);
 });
 
 export const wma = script({ type: 'wma', name: 'Weighted Moving Average (WMA)', short: 'WMA' }, (s) => {
-  const length = s.input.int('length', 'Length', 20, { min: 1, max: 2000 });
+  const length = s.input.int('length', 'Length', 20);
   const source = s.input.source('source', 'Source', 'close');
   s.plot('wma', 'WMA', s.run(new WMA(length), source), '#00bcd4', 2);
 });

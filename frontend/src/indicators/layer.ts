@@ -18,7 +18,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import type { AssetClass, Bar } from '../api/client';
+import type { Bar, SymbolRef } from '../api/client';
 import { CrosshairLines } from '../chart/crosshair';
 import { formatValue } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
@@ -26,7 +26,7 @@ import { theme } from '../theme';
 import { CloudPrimitive } from './cloud';
 import { valueAt, type LineSettings, type LineStyleName, type Point, type ValueFormat } from './common';
 import {
-  PANE_HEIGHT,
+  clampPaneHeight,
   createInstance,
   defOf,
   loadInstances,
@@ -42,7 +42,7 @@ const STYLES: Record<LineStyleName, LineStyle> = {
 };
 
 const PANE_SHARE = 0.3; // a new pane's height, as a share of the price pane's
-const LEVEL_COLOR = '#787b86';
+const LEVEL_COLOR = '#787b86'; // the same in every theme, as the lines are (PLAN.md F6)
 
 interface Drawn {
   lines: Map<string, ISeriesApi<'Line' | 'Histogram'>>;
@@ -53,6 +53,10 @@ interface Drawn {
   crosshair?: CrosshairLines; // a pane's own crosshair lines
 }
 
+/** The series the indicator's pane, levels and crosshair hang on: its first line's. */
+const firstSeries = (drawn: Drawn): ISeriesApi<'Line' | 'Histogram'> | undefined =>
+  drawn.lines.values().next().value;
+
 export interface LegendValue {
   color: string;
   text: string; // the value as its pane reads it, or '–' for none
@@ -61,10 +65,10 @@ export interface LegendValue {
 export class IndicatorLayer {
   /** Called after instances are added, removed, changed or recomputed. */
   onChange?: () => void;
-  precision = 2;
 
   private instances: Instance[] = [];
-  private symbol?: { assetClass: AssetClass; symbol: string };
+  private symbol?: SymbolRef;
+  private precision = 2;
   private readonly drawn = new Map<string, Drawn>();
   private bars: Bar[] = [];
   private step: Step = fixedStep(60);
@@ -76,25 +80,19 @@ export class IndicatorLayer {
   ) {}
 
   /** Show this symbol's indicators. Its bars follow in `setData`. */
-  setSymbol(assetClass: AssetClass, symbol: string): void {
+  setSymbol({ assetClass, symbol }: SymbolRef): void {
     if (this.symbol?.assetClass === assetClass && this.symbol.symbol === symbol) return;
     this.symbol = { assetClass, symbol };
     for (const id of [...this.drawn.keys()]) this.undraw(id);
-    this.instances = loadInstances(assetClass, symbol);
+    this.instances = loadInstances(this.symbol);
     this.bars = []; // the last symbol's bars: no lines until this one's arrive
     this.drawAll();
     this.onChange?.();
   }
 
-  /** Every line's settings, the theme's defaults filled in. */
+  /** Every line's settings as drawn: the owner's choices over the indicator's defaults. */
   lineSettings(id: string): Record<string, LineSettings> | undefined {
     return this.resolved.get(id);
-  }
-
-  /** Redraw in the current theme. */
-  restyle(): void {
-    this.drawAll();
-    this.onChange?.();
   }
 
   /** The chart replaced its price series (a theme with other price bars): move the clouds. */
@@ -189,7 +187,6 @@ export class IndicatorLayer {
       const format = this.formatOf(defOf(instance.type)!.pane?.format);
       for (const [key, series] of drawn.lines) {
         const settings = this.resolved.get(instance.id)![key]!;
-        if (!settings.visible) continue;
         // Off the chart: the value at the last bar, like the crosshair on it.
         const value = param?.time
           ? (param.seriesData.get(series) as LineData<Time> | undefined)?.value
@@ -208,7 +205,7 @@ export class IndicatorLayer {
     const drawn = this.drawn.get(id);
     const instance = this.instances.find((item) => item.id === id);
     if (!drawn || !instance || !defOf(instance.type)!.pane) return undefined;
-    return [...drawn.lines.values()][0]?.getPane();
+    return firstSeries(drawn)?.getPane();
   }
 
   /** Keep the pane heights the owner dragged, with their indicators. */
@@ -219,7 +216,7 @@ export class IndicatorLayer {
     this.instances = this.instances.map((instance) => {
       const pane = this.paneOf(instance.id);
       if (!pane) return instance;
-      const share = Math.min(PANE_HEIGHT.max, Math.max(PANE_HEIGHT.min, pane.getStretchFactor() / price));
+      const share = clampPaneHeight(pane.getStretchFactor() / price);
       if (Math.abs(share - (instance.height ?? PANE_SHARE)) < 1e-3) return instance;
       moved = true;
       return { ...instance, height: share };
@@ -228,7 +225,7 @@ export class IndicatorLayer {
   }
 
   private changed(): void {
-    if (this.symbol) saveInstances(this.symbol.assetClass, this.symbol.symbol, this.instances);
+    if (this.symbol) saveInstances(this.symbol, this.instances);
     this.onChange?.();
   }
 
@@ -236,7 +233,7 @@ export class IndicatorLayer {
     const drawn = this.drawn.get(id);
     if (!drawn) return;
     // Removing a series does not detach its primitives; the crosshair would keep listening.
-    if (drawn.crosshair) [...drawn.lines.values()][0]?.detachPrimitive(drawn.crosshair);
+    if (drawn.crosshair) firstSeries(drawn)?.detachPrimitive(drawn.crosshair);
     for (const series of drawn.lines.values()) this.chart.removeSeries(series);
     if (drawn.cloud) this.candles.detachPrimitive(drawn.cloud);
     this.drawn.delete(id);
@@ -260,7 +257,7 @@ export class IndicatorLayer {
         drawn.lines.set(line.key, this.chart.addSeries(kind, {}, paneIndex));
       }
       if (def.pane) {
-        const first = [...drawn.lines.values()][0]!;
+        const first = firstSeries(drawn)!;
         const price = this.chart.panes()[0]!;
         first.getPane().setStretchFactor((instance.height ?? PANE_SHARE) * price.getStretchFactor());
         drawn.crosshair = new CrosshairLines(this.chart, () => theme().chart.crosshair);
@@ -289,7 +286,7 @@ export class IndicatorLayer {
       const settings = this.resolved.get(instance.id)![key]!;
       const common = {
         color: settings.color,
-        visible: instance.visible && settings.visible,
+        visible: instance.visible,
         priceLineVisible: false,
         lastValueVisible: false,
         priceFormat,
@@ -320,7 +317,7 @@ export class IndicatorLayer {
 
   /** Dashed guides on the first line's series, kept in view by its autoscale. */
   private drawLevels(drawn: Drawn, values: number[]): void {
-    const series = [...drawn.lines.values()][0];
+    const series = firstSeries(drawn);
     if (!series || values.join() === drawn.levelValues.join()) return;
     for (const level of drawn.levels) series.removePriceLine(level);
     drawn.levelValues = values;

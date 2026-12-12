@@ -1,10 +1,10 @@
 // Trend line: between two (time, price) anchors, optionally extended past either
 // end, straight on screen in either price scale.
 
-import { place, type Tool } from './geometry';
+import { HIT_DISTANCE, distanceToSegment, place, type Tool } from './geometry';
 import { shiftAnchor, type Kind } from './kind';
 import { applyStroke, resolveStyle } from './style';
-import { hitPath, trendPath } from './trend';
+import { trendSegment } from './trend';
 import { EXTENDS, isAnchor, type Drawing } from './types';
 
 type Line = Extract<Drawing, { kind: 'line' }>;
@@ -18,15 +18,18 @@ export const lineTool: Tool<Line> = {
     return a && b ? [a, b] : [];
   },
   moveHandle: (line, handle, to) => (handle === 0 ? { ...line, a: to } : { ...line, b: to }),
-  hit: (line, view, at) => hitPath(trendPath(line, view), at),
+  hit: (line, view, at) => {
+    const ends = trendSegment(line, view);
+    return ends !== null && distanceToSegment(at, ...ends) <= HIT_DISTANCE;
+  },
   draw: (context, line, view) => {
+    const ends = trendSegment(line, view);
+    if (!ends) return;
     applyStroke(context, resolveStyle(line));
-    for (const run of trendPath(line, view)) {
-      context.beginPath();
-      context.moveTo(run[0]!.x, run[0]!.y);
-      for (const point of run.slice(1)) context.lineTo(point.x, point.y);
-      context.stroke();
-    }
+    context.beginPath();
+    context.moveTo(ends[0].x, ends[0].y);
+    context.lineTo(ends[1].x, ends[1].y);
+    context.stroke();
     context.setLineDash([]);
   },
 };

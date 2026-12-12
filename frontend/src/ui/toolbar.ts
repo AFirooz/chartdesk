@@ -74,7 +74,6 @@ export class Toolbar {
 
     // Stocks only; hidden for other asset classes, where every hour is a trading hour.
     this.extendedButton.textContent = 'EXT';
-    this.extendedButton.className = 'extended-hours';
     this.extendedButton.title =
       'Extended hours: show pre-market and after-hours bars on intraday stock charts. ' +
       'Off: 09:30-16:00 New York only, and indicators use those bars only.';
@@ -188,9 +187,6 @@ interface MenuAction {
   onPick(): void;
 }
 
-/** A button that opens a list, with actions after a line; picking an entry closes it. */
-/** `filter`: a box at the top with this placeholder; typing shows the items
- * containing every typed word, Enter picks the first one shown. */
 /**
  * How well a menu item matches what was typed, best first; null when it does not.
  * Every word must appear in the name, the type or the other names. 0: the type, the
@@ -209,6 +205,11 @@ export function matchRank(item: MenuItem, typed: string): number | null {
   return [label, ...others].some((name) => name.startsWith(query)) ? 1 : 2;
 }
 
+/**
+ * A button that opens a list, with actions after a line; picking an entry closes it.
+ * `filter`: a box at the top with this placeholder; typing shows the items containing
+ * every typed word, best match first (`matchRank`), and Enter picks the first one shown.
+ */
 function menu(
   label: string,
   items: MenuItem[],

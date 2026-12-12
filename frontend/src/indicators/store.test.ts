@@ -14,7 +14,7 @@ describe('restore', () => {
     const instance = createInstance(LSMA);
     expect(instance.type).toBe('lsma');
     expect(instance.inputs).toEqual({ length: 25, source: 'close' });
-    expect(instance.lines.lsma).toEqual({ visible: true }); // only chosen settings are saved
+    expect(instance.lines.lsma).toEqual({}); // only chosen settings are saved
     expect(instance.visible).toBe(true);
     expect(createInstance(LSMA).id).not.toBe(instance.id);
   });
@@ -24,15 +24,16 @@ describe('restore', () => {
       id: 'abc',
       type: 'smma',
       inputs: { length: 200, source: 'low' },
-      lines: { smma: { color: '#00ff00', width: 3, style: 'dashed', visible: true } },
+      lines: { smma: { color: '#00ff00', width: 3, style: 'dashed' } },
       visible: false,
     };
     expect(restore(saved)).toEqual(saved);
   });
 
-  it('shows a line hidden before lines lost their own switch', () => {
-    const instance = restore({ type: 'smma', lines: { smma: { visible: false } } })!;
-    expect(instance.lines.smma).toEqual({ visible: true });
+  it('drops the show switch lines once had, so a line hidden then shows again', () => {
+    const instance = restore({ type: 'smma', lines: { smma: { visible: false, width: 3 } } })!;
+    expect(instance.lines.smma).toEqual({ width: 3 });
+    expect(resolveLines([instance]).get(instance.id)!.smma).toEqual({ color: '#4caf50', width: 3, style: 'solid' });
   });
 
   it('replaces invalid inputs with defaults and drops invalid line settings', () => {
@@ -42,7 +43,7 @@ describe('restore', () => {
       lines: { smma: { color: 'green', width: 9, style: 'wavy' } },
     })!;
     expect(instance.inputs).toEqual({ length: 7, source: 'close' });
-    expect(instance.lines.smma).toEqual({ visible: true });
+    expect(instance.lines.smma).toEqual({});
   });
 
   it('caps a length above the maximum and fills lines added since the save', () => {
@@ -78,7 +79,7 @@ describe('line looks', () => {
       type: 'smma',
       lines: { smma: { color: '#4CAF50', width: 3, style: 'solid', visible: false } },
     })!;
-    expect(instance.lines.smma).toEqual({ width: 3, visible: true });
+    expect(instance.lines.smma).toEqual({ width: 3 });
   });
 
   it('uses each indicator\'s own colours, with the owner\'s choices over them', () => {
@@ -86,7 +87,6 @@ describe('line looks', () => {
       color: '#4caf50',
       width: 2,
       style: 'solid',
-      visible: true,
     });
     const red = smma('a', { smma: { color: '#ff0000' } });
     expect(resolveLines([red]).get('a')!.smma).toMatchObject({ color: '#ff0000', width: 2 });
@@ -108,10 +108,12 @@ describe('sets per symbol', () => {
 
   it('each symbol has its own set; a symbol without one has none', () => {
     const own = [lsma(), lsma()];
-    saveInstances('equity', 'AAPL', own);
-    saveInstances('crypto', 'BTC/USD', []);
-    expect(loadInstances('equity', 'AAPL')).toEqual(own);
-    expect(loadInstances('crypto', 'BTC/USD')).toEqual([]);
-    expect(loadInstances('fx', 'EUR/USD')).toEqual([]);
+    const aapl = { assetClass: 'equity', symbol: 'AAPL' } as const;
+    const bitcoin = { assetClass: 'crypto', symbol: 'BTC/USD' } as const;
+    saveInstances(aapl, own);
+    saveInstances(bitcoin, []);
+    expect(loadInstances(aapl)).toEqual(own);
+    expect(loadInstances(bitcoin)).toEqual([]);
+    expect(loadInstances({ assetClass: 'fx', symbol: 'EUR/USD' })).toEqual([]);
   });
 });

@@ -18,6 +18,7 @@ import type {
   Time,
 } from 'lightweight-charts';
 import type { AssetClass, Session, Timeframe } from '../api/client';
+import { channels } from '../color';
 import { stepOf } from './step';
 
 const NEW_YORK = 'America/New_York';
@@ -98,9 +99,8 @@ export function formatCountdown(seconds: number): string {
  * Not `textOn` in theme.ts, which is the app's rule for its own controls.
  */
 function axisLabelText(background: string): string {
-  const value = Number.parseInt(background.slice(1, 7), 16);
-  const luma = 0.199 * ((value >> 16) & 255) + 0.687 * ((value >> 8) & 255) + 0.114 * (value & 255);
-  return luma > 160 ? '#000000' : '#ffffff';
+  const [r, g, b] = channels(background);
+  return 0.199 * r + 0.687 * g + 0.114 * b > 160 ? '#000000' : '#ffffff';
 }
 
 export interface CountdownBar {

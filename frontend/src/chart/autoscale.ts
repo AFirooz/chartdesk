@@ -8,7 +8,7 @@
 
 import type { Bar } from '../api/client';
 
-export const SPIKE = 10;
+const SPIKE = 10;
 
 /**
  * The low-to-high range of bars[from..to] with spike wicks cut back to the candle

@@ -4,6 +4,7 @@
 
 import {
   LINE_STYLES,
+  LINE_WIDTHS,
   SOURCES,
   type IndicatorDef,
   type InputDef,
@@ -17,7 +18,7 @@ import { defaultButtons, integerInput, labelled, modal, numberInput, section, se
 export function openIndicatorSettings(
   initial: Instance,
   def: IndicatorDef,
-  /** The lines as drawn now, the theme's defaults filled in. */
+  /** The lines as drawn now: the owner's choices over the indicator's defaults. */
   shown: () => Record<string, LineSettings> | undefined,
   onChange: (next: Instance) => void,
 ): void {
@@ -60,7 +61,9 @@ export function openIndicatorSettings(
     const buttons = defaultButtons({
       saved: () => indicatorDefault(def.type) !== undefined,
       reset: () => {
-        instance = { ...createInstance(def), id: instance.id, visible: instance.visible };
+        // Its settings only: it stays the same indicator, shown or hidden, in a pane as tall.
+        const { id, visible, height } = instance;
+        instance = { ...createInstance(def), id, visible, ...(height === undefined ? {} : { height }) };
         apply();
         render();
       },
@@ -110,7 +113,7 @@ function lineRow(
   color.title = 'Colour';
   color.addEventListener('input', () => set({ color: color.value }));
 
-  const width = select([1, 2, 3, 4] as const, settings.width, (value) => set({ width: value }),
+  const width = select(LINE_WIDTHS, settings.width, (value) => set({ width: value }),
     (value) => `${value} px`);
   width.title = 'Line width';
   const style = select(LINE_STYLES, settings.style, (value) => set({ style: value }));

@@ -11,7 +11,6 @@ export interface View {
   width: number;
   height: number;
   barWidth: number; // pixels from one bar to the next
-  log: boolean; // the chart's price scale is logarithmic
 }
 
 export interface Pixel {
@@ -36,6 +35,8 @@ export interface Tool<D> {
 }
 
 export const HIT_DISTANCE = 6; // pixels
+/** The id of the drawing being placed: shown under the mouse, not yet one of the saved drawings. */
+export const PREVIEW_ID = 'preview';
 
 /**
  * Index of the bar that contains `time`. Times outside the loaded bars are placed by
@@ -57,6 +58,18 @@ export function timeToIndex(bars: Bar[], step: Step, time: number): number {
     else high = middle - 1;
   }
   return low;
+}
+
+/**
+ * Index of the first bar of a range that starts at `time`: the bar that contains it,
+ * or the first bar after the gap when it falls in one. (The last bar of a range is
+ * timeToIndex of its last second: in a gap, the bar before it.)
+ */
+export function startIndex(bars: Bar[], step: Step, time: number): number {
+  const index = timeToIndex(bars, step, time);
+  const bar = bars[index];
+  const inGap = bar !== undefined && index < bars.length - 1 && step.between(bar.time, time) >= 1;
+  return inGap ? index + 1 : index;
 }
 
 /** The open time of the bar at `index`; the inverse of timeToIndex on bar times. */

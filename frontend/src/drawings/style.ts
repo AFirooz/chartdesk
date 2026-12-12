@@ -2,12 +2,14 @@
 // A new drawing saves the theme's colour (theme.ts), so a theme switch never
 // recolours it; DEFAULT_COLOR is only for drawings saved without one.
 
+import { channels } from '../color';
 import type { LineStyleName } from '../indicators/common';
 import {
   PROFILE_FILLS,
   type Drawing,
   type DrawingKind,
   type DrawingStyle,
+  type Frvp,
   type LineWidth,
   type ProfileFill,
 } from './types';
@@ -62,8 +64,7 @@ export function applyStroke(context: CanvasRenderingContext2D, style: ResolvedSt
 }
 
 export function rgba(hex: string, alpha: number): string {
-  const value = Number.parseInt(hex.slice(1), 16);
-  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+  return `rgba(${channels(hex).join(', ')}, ${alpha})`;
 }
 
 /** Crisp 1 px lines sit on half pixels; wider ones on whole pixels. */
@@ -92,17 +93,15 @@ export function withFillClear<D extends Drawing>(drawing: D, clear: boolean): D 
   return withStyle(drawing, { fillOpacity: clear ? 0 : DEFAULT_FILL_OPACITY });
 }
 
-type Profile = Extract<Drawing, { kind: 'frvp' }>;
-
 /** The profile with one fill made transparent or not. */
-export function withProfileClear(drawing: Profile, fill: ProfileFill, clear: boolean): Profile {
+export function withProfileClear(drawing: Frvp, fill: ProfileFill, clear: boolean): Frvp {
   const rest = (drawing.clear ?? []).filter((each) => each !== fill);
   const next = clear ? PROFILE_FILLS.filter((each) => each === fill || rest.includes(each)) : rest;
   return { ...drawing, clear: next.length > 0 ? next : undefined };
 }
 
 /** Every fill of the profile transparent? */
-export const isProfileClear = (drawing: Profile): boolean =>
+export const isProfileClear = (drawing: Frvp): boolean =>
   PROFILE_FILLS.every((fill) => drawing.clear?.includes(fill));
 
 /** The drawing with some style fields chosen. */

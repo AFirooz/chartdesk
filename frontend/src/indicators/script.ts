@@ -1,20 +1,21 @@
 // Indicator scripts (PLAN.md F10). A script declares its inputs and lines and
 // computes them, in one function:
 //
-//   export default script({ type: 'sma', name: 'Simple Moving Average (SMA)', short: 'SMA' }, (s) => {
-//     const length = s.input.int('length', 'Length', 20, { min: 1, max: 2000 });
+//   export const sma = script({ type: 'sma', name: 'Simple Moving Average (SMA)', short: 'SMA' }, (s) => {
+//     const length = s.input.int('length', 'Length', 20);
 //     const source = s.input.source('source', 'Source', 'close');
-//     s.plot('sma', 'SMA', s.run(new SMA(length), source), '#2962ff');
+//     s.plot('sma', 'SMA', s.run(new SMA(length), source), BLUE);
 //   });
 //
 // An indicator that is not on the price scale calls `s.pane()` and draws in its own
 // pane under the chart; `s.level(70)` adds a guide there and `s.histogram` draws
-// columns (MACD). `s.apply` runs a library indicator over another one's values
-// (a signal line), and `s.when` splits values so each part gets its own colour.
+// columns (`s.histogramBySign`: green above zero, red below, as MACD's). `s.apply`
+// runs a library indicator over another one's values (a signal line), and `s.when`
+// splits values so each part gets its own colour.
 //
 // The app runs a script once with the defaults to learn its inputs and lines, and
-// builds an `IndicatorDef` from that; the settings dialog, legend, storage and
-// themes work from the def as before. A script must declare the same inputs and
+// builds an `IndicatorDef` from that; the settings dialog, the legend and storage
+// work from the def. A script must declare the same inputs and
 // lines whatever the input values (no `if` around `input` or `plot`); a test checks it.
 //
 // `s.run` is the only code between the bars and the trading-signals library: it
@@ -31,12 +32,21 @@ import {
   type InputDef,
   type Inputs,
   type LineDef,
-  type LineSettings,
+  type LineWidth,
   type PaneDef,
   type Point,
   type Source,
   type ValueFormat,
 } from './common';
+
+/** The colours most scripts use: a single line, up and down, a second (signal) line. */
+export const BLUE = '#2962ff';
+export const GREEN = '#26a69a';
+export const RED = '#ef5350';
+export const ORANGE = '#ff6d00';
+
+/** A length in bars, unless the script gives its own range. */
+const LENGTH = { min: 1, max: 2000 };
 
 /** One value per bar, by bar index; indices past the last bar are bars to come. */
 export type Values<R = number> = (R | null)[];
@@ -51,7 +61,8 @@ export interface LibraryIndicator<R> {
 
 export interface ScriptApi {
   readonly input: {
-    int(key: string, label: string, value: number, range: { min: number; max: number }): number;
+    /** `range`: 1 to 2000 when left out, which suits a length in bars. */
+    int(key: string, label: string, value: number, range?: { min: number; max: number }): number;
     float(
       key: string,
       label: string,
@@ -72,9 +83,11 @@ export interface ScriptApi {
   pick<R, K extends keyof R>(values: Values<R>, key: K): Values<R[K]>;
   /** Move values `bars` bars later (negative: earlier). Later values past the last bar are drawn ahead of it. */
   shift<R>(values: Values<R>, bars: number): Values<R>;
-  plot(key: string, label: string, values: Values, color: string, width?: LineSettings['width']): void;
+  plot(key: string, label: string, values: Values, color: string, width?: LineWidth): void;
   /** Columns from zero, e.g. MACD's histogram. */
   histogram(key: string, label: string, values: Values, color: string): void;
+  /** Columns from zero in two parts: `up` (green) at zero and above, `down` (red) below. */
+  histogramBySign(values: Values): void;
   /** Draw in a pane of its own under the price chart. `format`: how values read (default 2 decimals). */
   pane(options?: { format?: ValueFormat }): void;
   /** A fixed horizontal guide in the pane, e.g. RSI 70. */
@@ -122,7 +135,7 @@ function execute(body: ScriptBody, bars: readonly Bar[], values: Inputs, step?: 
 
   const api: ScriptApi = {
     input: {
-      int: (key, label, def, { min, max }) =>
+      int: (key, label, def, { min, max } = LENGTH) =>
         value({ key, label, kind: 'int', default: def, min, max }, def),
       float: (key, label, def, { min, max, step }) =>
         value({ key, label, kind: 'float', default: def, min, max, step }, def),
@@ -156,6 +169,10 @@ function execute(body: ScriptBody, bars: readonly Bar[], values: Inputs, step?: 
     histogram(key, label, values, color) {
       run.lines.push({ key, label, default: line(color), kind: 'histogram' });
       run.output[key] = points(values);
+    },
+    histogramBySign(values) {
+      api.histogram('up', 'Positive', api.when(values, (x) => x >= 0), GREEN);
+      api.histogram('down', 'Negative', api.when(values, (x) => x < 0), RED);
     },
     pane({ format = 2 } = {}) {
       run.pane = { format };

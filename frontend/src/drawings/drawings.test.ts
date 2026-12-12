@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import type { Bar } from '../api/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, type Bar, type VolumeProfile } from '../api/client';
 import { MONTH_STEP, fixedStep } from '../chart/step';
 import { boxTool } from './box';
 import { ProfileCache, createFrvpTool, histogramWidth, pinShift } from './frvp';
-import { distanceToSegment, indexToTime, timeToIndex, type View } from './geometry';
+import { distanceToSegment, indexToTime, startIndex, timeToIndex, type View } from './geometry';
 import { hlineTool } from './hline';
 import { lineTool } from './line';
 import { parseDrawings } from './store';
@@ -34,6 +34,25 @@ describe('timeToIndex', () => {
 
   it('is 0 with no bars', () => {
     expect(timeToIndex([], STEP, 123)).toBe(0);
+  });
+});
+
+describe('startIndex', () => {
+  it('is the bar that contains the time', () => {
+    expect(startIndex(bars, STEP, 2 * HOUR)).toBe(2);
+    expect(startIndex(bars, STEP, 2 * HOUR + 1800)).toBe(2);
+    expect(startIndex(bars, STEP, 10 * HOUR)).toBe(5);
+  });
+
+  it('is the first bar after the gap for a time inside a gap', () => {
+    expect(startIndex(bars, STEP, 5 * HOUR)).toBe(5); // right after the 4h bar ends
+    expect(startIndex(bars, STEP, 7 * HOUR)).toBe(5);
+  });
+
+  it('steps the timeframe outside the loaded bars, as timeToIndex does', () => {
+    expect(startIndex(bars, STEP, 13 * HOUR)).toBe(8);
+    expect(startIndex(bars, STEP, -3 * HOUR)).toBe(-3);
+    expect(startIndex([], STEP, 123)).toBe(0);
   });
 });
 
@@ -96,7 +115,6 @@ const view: View = {
   width: 200,
   height: 100,
   barWidth: 10,
-  log: false,
 };
 
 describe('tools', () => {
@@ -168,7 +186,7 @@ describe('tools', () => {
 
 describe('volume profile tool', () => {
   // No symbol, so nothing is fetched: the tool falls back to the full pane height.
-  const tool = createFrvpTool(new ProfileCache(() => undefined, () => {}), () => hourly);
+  const tool = createFrvpTool(new ProfileCache(() => undefined, () => {}), () => ({ bars: hourly, step: STEP }));
   const hourly = Array.from({ length: 10 }, (_, h) => bar(h * HOUR)); // 0h..9h, no gaps
   const a = { time: 6 * HOUR, price: 50 };
   const b = { time: 2 * HOUR, price: 10 };
@@ -251,6 +269,99 @@ describe('volume profile tool', () => {
     const narrow = { ...tool.create('1', [a, a], STEP), end: 6 * HOUR + 60 };
     const [left, right] = tool.handles(narrow, view);
     expect(right!.x - left!.x).toBe(10);
+  });
+
+  describe('across a closed market', () => {
+    const DAY = 24 * HOUR;
+    const DAILY = fixedStep(DAY);
+    // Two weeks of weekday bars: days 0..4, the weekend, days 7..11.
+    const weekdays = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11].map((day) => bar(day * DAY));
+    const daily = createFrvpTool(new ProfileCache(() => undefined, () => {}), () => ({ bars: weekdays, step: DAILY }));
+    // As the chart places times: by bar index, 10 px a bar, no room for the weekend.
+    const gapped: View = { ...view, x: (time) => timeToIndex(weekdays, DAILY, time) * 10 };
+    const day = (n: number) => ({ time: n * DAY, price: 0 });
+    const edges = (start: number, end: number): number[] =>
+      daily.handles({ id: '1', kind: 'frvp', start: start * DAY, end: end * DAY, rows: 32, valueArea: 0.7 }, gapped).map((handle) => handle.x);
+
+    it('ends at the right edge of a last bar that is followed by the closure', () => {
+      const frvp = daily.create('1', [day(0), day(4)], DAILY); // Monday to Friday
+      expect(frvp).toMatchObject({ start: 0, end: 5 * DAY }); // the exclusive end is Saturday
+      expect(daily.handles(frvp, gapped).map((handle) => handle.x)).toEqual([-5, 45]);
+      expect(edges(0, 4)).toEqual([-5, 35]); // Monday to Thursday is one bar shorter
+    });
+
+    it('starts at the first bar after the closure when its start falls in it', () => {
+      // Made on a finer timeframe from Saturday on: the first bar in it here is Monday's.
+      expect(edges(5, 9)).toEqual([45, 65]); // Monday and Tuesday of the second week
+      expect(edges(7, 9)).toEqual([45, 65]);
+    });
+
+    it('measures a dragged edge from the same first bar', () => {
+      const fromSaturday = { id: '1', kind: 'frvp' as const, start: 5 * DAY, end: 10 * DAY, rows: 32, valueArea: 0.7 };
+      // The right edge cannot come closer than two bars to the first bar, Monday (day 7).
+      expect(daily.moveHandle(fromSaturday, 1, day(2), DAILY).end).toBe(9 * DAY);
+    });
+  });
+});
+
+describe('volume profile fetch', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', globalThis);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const drawing = { id: '1', kind: 'frvp', start: 0, end: 10 * HOUR, rows: 32, valueArea: 0.7 } as const;
+  const target = () => ({ assetClass: 'crypto' as const, symbol: 'BTC/USD', session: 'regular' as const });
+  const profile = { rows: [], poc_row: null } as unknown as VolumeProfile;
+  /** Fails with each of `errors` in turn, then answers. */
+  const failing = (...errors: ApiError[]) =>
+    vi.fn(async () => {
+      const error = errors.shift();
+      if (error) throw error;
+      return profile;
+    });
+
+  it('tries again after a pause when a fetch failed, for as long as the profile is drawn', async () => {
+    const fetch = failing(new ApiError('upstream_error', 'The provider is down.'));
+    // Every redraw asks for the profile, as the layer does for a drawing on the chart.
+    const cache: ProfileCache = new ProfileCache(target, () => cache.get(drawing), fetch);
+    cache.get(drawing);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cache.get(drawing)).toMatchObject({ error: 'The provider is down.' });
+
+    await vi.advanceTimersByTimeAsync(14_000);
+    cache.get(drawing); // a redraw before the pause is over fetches nothing
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(2_000); // past the 15 s pause
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(cache.get(drawing)).toMatchObject({ profile });
+    expect(cache.get(drawing)?.error).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(2); // loaded: nothing more to fetch
+  });
+
+  it('stops trying once the profile is no longer drawn', async () => {
+    const down = (): ApiError => new ApiError('offline', 'The backend is not reachable.');
+    const fetch = failing(down(), down(), down());
+    const cache = new ProfileCache(target, () => {}, fetch); // deleted or hidden: no redraw asks for it
+    cache.get(drawing);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry an error that a retry cannot cure', async () => {
+    const fetch = failing(new ApiError('unknown_symbol', 'No such symbol.'));
+    const cache: ProfileCache = new ProfileCache(target, () => cache.get(drawing), fetch);
+    cache.get(drawing);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(cache.get(drawing)).toMatchObject({ error: 'No such symbol.' });
   });
 });
 
