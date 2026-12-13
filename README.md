@@ -53,7 +53,8 @@ a network.
 The [guide](docs/guide.md) explains every feature: the symbol list, indicators,
 drawings, the volume profile, themes, the price axis, extended hours, live
 updates, where your work is saved, and provider notes. The design and build plan
-is in [PLAN.md](PLAN.md).
+is in [PLAN.md](PLAN.md), and the reasons behind the main design decisions are
+in [docs/adr](docs/adr/).
 
 ## Not affiliated, not advice
 
