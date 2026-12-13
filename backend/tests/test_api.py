@@ -165,8 +165,8 @@ def test_volume_profile_shape():
     body = r.json()
     assert r.status_code == 200
     assert set(body) == {
-        "timeframe_used", "volume_kind", "price_low", "price_high", "row_height", "rows",
-        "poc_row", "vah", "val", "total_volume",
+        "timeframe_used", "volume_kind", "settled", "price_low", "price_high", "row_height",
+        "rows", "poc_row", "vah", "val", "total_volume",
     }  # fmt: skip
     assert body["timeframe_used"] == "1m" and body["volume_kind"] == "real"
     assert len(body["rows"]) == 10

@@ -4,7 +4,7 @@ import pytest
 
 from backend.core.models import AssetClass, Bar, Timeframe
 from backend.core.registry import Registry
-from backend.services.bars import BarsService
+from backend.services.bars import BarsService, Series
 from backend.services.volume_profile import profile_for_range, volume_profile
 from backend.tests.fake_provider import FakeProvider
 
@@ -202,3 +202,22 @@ async def test_tick_volume_is_labelled_and_an_empty_range_is_an_empty_profile():
     assert fx["volume_kind"] == "tick"
     before_history = await profile_for_range(svc, AssetClass.CRYPTO, "BTC/USD", DAY, 3 * DAY)
     assert before_history["rows"] == [] and before_history["total_volume"] == 0
+
+
+async def test_a_profile_is_settled_once_none_of_its_bars_can_change():
+    svc = service(Limited())  # the clock reads NOW; the bar that opens at NOW is the current one
+    ended = await profile_for_range(svc, AssetClass.CRYPTO, "BTC/USD", NOW - DAY, NOW)
+    assert ended["settled"] is True
+    live = await profile_for_range(svc, AssetClass.CRYPTO, "BTC/USD", NOW - DAY, NOW + 60)
+    assert live["settled"] is False
+    ahead = await profile_for_range(svc, AssetClass.CRYPTO, "BTC/USD", NOW - DAY, NOW + DAY)
+    assert ahead["settled"] is False
+
+
+async def test_a_last_bar_that_runs_past_the_end_must_be_settled_too():
+    hour = 3600
+    later = BarsService(Registry({a: Limited() for a in AssetClass}), clock=lambda: NOW + 3 * hour)
+    four_hours = Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H4)  # built from 1h bars
+    assert await later.settled(four_hours, NOW) is True
+    # The 4h bar that opened at NOW holds the range's last hours and is still the current one.
+    assert await later.settled(four_hours, NOW + 2 * hour) is False

@@ -233,6 +233,10 @@ change the number of rows (default 32) or the value area (default 70%), or to
 turn on **Dates on the time axis**, which labels its first and last bar on the
 time axis (off by default). A chart can hold several profiles.
 
+A profile whose range reaches the current bar is loaded again every minute, so
+it follows the candles under it. Once every bar in the range is final it is not
+loaded again.
+
 The backend builds the profile from the finest bars that cover the range in at
 most 5,000 bars, trying 1m, 5m, 15m, 1h and 1d, and spreads each bar's volume
 evenly across its low-to-high span. The numbers will not match another

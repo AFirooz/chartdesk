@@ -80,6 +80,8 @@ export interface BarsResponse {
 export interface VolumeProfile {
   timeframe_used: Timeframe;
   volume_kind: 'real' | 'tick';
+  /** False while the range holds bars the provider may still change, the current bar included. */
+  settled: boolean;
   price_low: number;
   price_high: number;
   row_height: number;

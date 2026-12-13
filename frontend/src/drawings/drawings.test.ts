@@ -316,7 +316,7 @@ describe('volume profile fetch', () => {
 
   const drawing = { id: '1', kind: 'frvp', start: 0, end: 10 * HOUR, rows: 32, valueArea: 0.7 } as const;
   const target = () => ({ assetClass: 'crypto' as const, symbol: 'BTC/USD', session: 'regular' as const });
-  const profile = { rows: [], poc_row: null } as unknown as VolumeProfile;
+  const profile = { rows: [], poc_row: null, settled: true } as unknown as VolumeProfile;
   /** Fails with each of `errors` in turn, then answers. */
   const failing = (...errors: ApiError[]) =>
     vi.fn(async () => {
@@ -352,6 +352,37 @@ describe('volume profile fetch', () => {
     const cache = new ProfileCache(target, () => {}, fetch); // deleted or hidden: no redraw asks for it
     cache.get(drawing);
     await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches a profile again every minute while its bars are not settled', async () => {
+    const live = { ...profile, settled: false };
+    const answers = [live, live, profile];
+    const fetch = vi.fn(async () => answers.shift() ?? profile);
+    const cache: ProfileCache = new ProfileCache(target, () => cache.get(drawing), fetch);
+    cache.get(drawing);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cache.get(drawing)).toMatchObject({ profile: live });
+
+    await vi.advanceTimersByTimeAsync(59_000);
+    cache.get(drawing); // a redraw within the minute fetches nothing
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(cache.get(drawing)).toMatchObject({ profile }); // settled now
+
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops fetching an unsettled profile once it is no longer drawn', async () => {
+    const fetch = vi.fn(async () => ({ ...profile, settled: false }));
+    const cache = new ProfileCache(target, () => {}, fetch);
+    cache.get(drawing);
+    await vi.advanceTimersByTimeAsync(300_000);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 

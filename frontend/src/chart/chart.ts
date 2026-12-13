@@ -414,7 +414,10 @@ export class Chart {
     let loaded = false;
     try {
       const response = await fetchBars(current, { end: oldest.time });
-      if (generation !== this.generation) return;
+      // Not when another chart was asked for or drawn meanwhile. `generation` alone
+      // cannot tell: a request sent while a load was under way carries that load's
+      // number, but asked for the bars of the chart that was still on screen.
+      if (generation !== this.generation || current !== this.current) return;
       // Only bars before the first one: fresh bars merged in meanwhile may reach further back.
       const first = this.bars[0]?.time ?? Infinity;
       const older = response.bars.filter((bar) => bar.time < first);
@@ -429,6 +432,7 @@ export class Chart {
     } finally {
       this.loadingOlder = false;
     }
-    if (loaded) this.ensureMinBars();
+    // A chart drawn meanwhile could not ask for its own older bars until now.
+    if (loaded || current !== this.current) this.ensureMinBars();
   }
 }

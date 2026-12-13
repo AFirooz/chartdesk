@@ -243,6 +243,17 @@ class BarsService:
         _, older, _ = await self.bars(series, end=time, limit=1)
         return bool(older)
 
+    async def settled(self, series: Series, end: int) -> bool:
+        """Whether every bar with time < end is final: the provider will not change it,
+        and no new one will appear. Raises ValueError if the provider cannot build the
+        timeframe."""
+        provider, _, how = await self._plan(series)
+        limit = provider.settled_before(how.base, int(self._clock()))
+        # The last of these bars may run past `end`, and it is final only when all of it
+        # is. No bar holds `end - 1` outside regular hours, when only those count.
+        last = how.bucket(end - 1)
+        return (end if last is None else max(end, how.bucket_end(last))) <= limit
+
     async def _range(
         self,
         provider: DataProvider,

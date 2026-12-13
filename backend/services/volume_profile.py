@@ -93,18 +93,18 @@ async def profile_for_range(
     value_area: float = 0.70,
     regular: bool = False,
 ) -> dict:
-    """The profile for start <= time < end, with the timeframe that was used. With
-    `regular`, intraday stock bars count regular hours only."""
+    """The profile for start <= time < end, with the timeframe that was used and whether
+    its bars are settled. With `regular`, intraday stock bars count regular hours only."""
     instrument = await service.instrument(asset_class, symbol)
     fits = [tf for tf in CANDIDATES if (end - start) / tf.seconds <= MAX_BARS] or CANDIDATES[-1:]
-    used, bars = fits[-1], []
+    used, bars, chosen = fits[-1], [], None
     for timeframe in fits:
+        series = Series(asset_class, symbol, timeframe, regular)
         try:
-            series = Series(asset_class, symbol, timeframe, regular)
             _, found = await service.range(series, start, end)
         except ValueError:
             continue  # this provider cannot build the timeframe
-        used, bars = timeframe, found
+        used, bars, chosen = timeframe, found, series
         if not found:
             continue
         first = found[0].time
@@ -116,5 +116,8 @@ async def profile_for_range(
     return {
         "timeframe_used": used,
         "volume_kind": instrument.volume_kind,
+        # False while the range holds a bar the provider may still change (the current
+        # one, or newer ones it is filling in): the profile is then worth asking for again.
+        "settled": chosen is None or await service.settled(chosen, end),
         **volume_profile(bars, rows, value_area),
     }

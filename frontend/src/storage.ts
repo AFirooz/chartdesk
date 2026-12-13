@@ -199,16 +199,18 @@ async function flush(to: Target, leaving = false): Promise<void> {
   const batch = new Map(pending);
   pending.clear();
   to.sending = true;
+  let failed = false;
   try {
     await patchSavedFile(to.name, Object.fromEntries(batch), leaving);
   } catch (error) {
     console.warn(`${to.name} file save failed; retrying`, error);
     for (const [key, value] of batch) if (!pending.has(key)) pending.set(key, value);
-    schedule(to, RETRY_MS);
+    failed = true;
   } finally {
     to.sending = false;
   }
-  if (pending.size > 0 && !leaving) schedule(to);
+  if (failed) schedule(to, RETRY_MS);
+  else if (pending.size > 0 && !leaving) schedule(to); // changed while this was sending
 }
 
 function write(key: string, value: unknown): void {

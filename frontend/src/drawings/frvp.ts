@@ -3,7 +3,8 @@
 //
 // The drawing stores only the range and options. The profile itself comes from
 // the backend, which uses finer bars than the chart shows, and is refetched when
-// the range or options change, and again after a pause when a fetch failed.
+// the range or options change, every minute while its bars are not settled (the
+// current bar is in the range), and after a pause when a fetch failed.
 
 import {
   ApiError,
@@ -32,6 +33,7 @@ import { PROFILE_FILLS, type Frvp } from './types';
 const FRVP_DEFAULTS = { rows: 32, valueArea: 0.7 };
 const REFETCH_DELAY_MS = 300; // while an edge is being dragged
 const RETRY_MS = 15_000; // after a failed fetch
+const REFRESH_MS = 60_000; // while the range holds bars that are not settled
 /** Errors a retry cannot cure: the owner has to change something first. */
 const LASTING = ['not_configured', 'auth_required', 'unknown_symbol'];
 const WIDEST_ROW = 0.3; // the longest row, as a share of the range's width
@@ -82,13 +84,16 @@ interface Entry {
   profile?: VolumeProfile;
   error?: string;
   timer?: number;
-  /** After a failed fetch: when to fetch again, if the profile is still drawn then. */
-  retryAt?: number;
+  /** When to fetch again, if the profile is still drawn then: set after a failed fetch,
+   * and after a profile whose bars are not settled. */
+  againAt?: number;
 }
 
 /**
  * Profiles by drawing id, fetched as needed. Shows the old one while a new one loads.
- * A failed fetch is tried again every RETRY_MS for as long as the profile is drawn.
+ * For as long as the profile is drawn, a failed fetch is tried again every RETRY_MS, and
+ * a profile whose bars are not settled is fetched again every REFRESH_MS, so it follows
+ * the candles under it.
  */
 export class ProfileCache {
   private readonly entries = new Map<string, Entry>();
@@ -107,12 +112,12 @@ export class ProfileCache {
     const { start, end, rows, valueArea } = drawing;
     const key = [symbolKey(target), target.session, start, end, rows, valueArea].join('|');
     let entry = this.entries.get(drawing.id);
-    const retry = entry?.retryAt !== undefined && Date.now() >= entry.retryAt;
-    if (entry?.key === key && !retry) return entry;
+    const again = entry?.againAt !== undefined && Date.now() >= entry.againAt;
+    if (entry?.key === key && !again) return entry;
 
     window.clearTimeout(entry?.timer);
     // The message stays up through a retry, so it does not flicker to "Loading…".
-    entry = { key, profile: entry?.profile, error: retry ? entry?.error : undefined };
+    entry = { key, profile: entry?.profile, error: again ? entry?.error : undefined };
     this.entries.set(drawing.id, entry);
     const current = entry;
     current.timer = window.setTimeout(
@@ -121,22 +126,29 @@ export class ProfileCache {
           .then((profile) => {
             current.profile = profile;
             current.error = undefined;
+            if (!profile.settled) this.again(current, REFRESH_MS);
           })
           .catch((error: unknown) => {
             current.error = error instanceof ApiError ? error.message : 'Could not load';
             if (error instanceof ApiError && LASTING.includes(error.code)) return;
-            // The redraw asks for the profile again, which fetches it; a profile no
-            // longer drawn (deleted, hidden) is not asked for, so its retries end.
-            current.retryAt = Date.now() + RETRY_MS;
-            current.timer = window.setTimeout(this.onLoad, RETRY_MS);
+            this.again(current, RETRY_MS);
           })
           .finally(() => {
             if (this.entries.get(drawing.id) === current) this.onLoad();
           });
       },
-      current.profile && !retry ? REFETCH_DELAY_MS : 0,
+      current.profile && !again ? REFETCH_DELAY_MS : 0,
     );
     return entry;
+  }
+
+  /**
+   * Fetch this entry again in `ms`. The redraw then asks for the profile, which fetches
+   * it; a profile no longer drawn (deleted, hidden) is not asked for, so this ends.
+   */
+  private again(entry: Entry, ms: number): void {
+    entry.againAt = Date.now() + ms;
+    entry.timer = window.setTimeout(this.onLoad, ms);
   }
 
   /** Forget everything, e.g. when the symbol changes. */
