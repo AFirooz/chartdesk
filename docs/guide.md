@@ -239,6 +239,11 @@ A profile whose range reaches the current bar is loaded again every minute, so
 it follows the candles under it. Once every bar in the range is final it is not
 loaded again.
 
+If a profile cannot be loaded, a red label at its box says "Volume profile
+failed" with the reason, or "Volume profile not updated" when an earlier
+profile is still drawn. The load is tried again every 15 s, unless waiting
+cannot help (no data provider set up, or an unknown symbol).
+
 The backend builds the profile from the finest bars that cover the range in at
 most 5,000 bars, trying 1m, 5m, 15m, 1h and 1d, and spreads each bar's volume
 evenly across its low-to-high span. The numbers will not match another

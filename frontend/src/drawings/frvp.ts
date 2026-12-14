@@ -77,6 +77,7 @@ const COLORS = {
   edge: '#3a3e4a',
   levels: '#787b86', // VAH and VAL, dotted
   poc: '#f23645',
+  error: '#f23645', // the page's --error
 };
 
 interface Entry {
@@ -275,7 +276,7 @@ export function createFrvpTool(
 
       // Above the box, where the range's own candles are not; below it, or inside
       // at the top, when there is no room. A backdrop keeps it readable over candles.
-      const label = (text: string): void => {
+      const label = (text: string, failed = false): void => {
         if (!text) return;
         context.font = '10px sans-serif';
         context.textBaseline = 'middle';
@@ -286,10 +287,13 @@ export function createFrvpTool(
         else y = Math.max(box.top, 0) + 2;
         context.fillStyle = theme().overlay.background;
         context.fillRect(box.left, y, textWidth + 8, LABEL_HEIGHT);
-        context.fillStyle = theme().overlay.text;
+        context.fillStyle = failed ? COLORS.error : theme().overlay.text;
         context.fillText(text, box.left + 4, y + LABEL_HEIGHT / 2);
       };
-      if (!profile) return label(entry?.error ?? (drawing.id === PREVIEW_ID ? '' : 'Loading…'));
+      if (!profile) {
+        if (entry?.error) return label(`Volume profile failed: ${entry.error}`, true);
+        return label(drawing.id === PREVIEW_ID ? '' : 'Loading…');
+      }
       if (profile.rows.length === 0 || profile.poc_row === null) return label('No data in range');
 
       const largest = Math.max(...profile.rows.map((row) => row.up + row.down));
@@ -331,8 +335,9 @@ export function createFrvpTool(
 
       const tags = [profile.timeframe_used + ' bars'];
       if (profile.volume_kind === 'tick') tags.push('tick volume');
-      if (entry?.error) tags.push(entry.error);
-      label(tags.join(' · '));
+      // The profile drawn is the last one that loaded.
+      if (entry?.error) tags.push(`Volume profile not updated: ${entry.error}`);
+      label(tags.join(' · '), entry?.error !== undefined);
     },
   };
 }

@@ -184,7 +184,8 @@ chart.onStale = (error) => {
     return;
   }
   const reason = error instanceof ApiError ? error.message : String(error);
-  staleNote = `The newest bars could not be loaded (${reason}). Recent bars may be missing. Trying again every 5 s.`;
+  // The reason as the backend words it, e.g. "Alpaca is unreachable: ConnectError."
+  staleNote = `${reason.replace(/\.$/, '')}. Recent bars may be missing. Trying again in 5s.`;
   status(staleNote, true);
 };
 chart.api.subscribeCrosshairMove((param) => {
