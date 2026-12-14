@@ -40,6 +40,12 @@ export function mergeBar(bars: Bar[], bar: Bar): Merge {
 
 export type LiveMode = 'connecting' | 'live' | 'polling';
 
+/** The backend calls for bars. Handed in, so that tests can stand in for the backend. */
+export interface BarsBackend {
+  fetch: typeof fetchBars;
+  stream: typeof openStream;
+}
+
 export class LiveFeed {
   private mode?: LiveMode;
   private closeStream?: () => void;
@@ -53,6 +59,7 @@ export class LiveFeed {
     private readonly lastTime: () => number | undefined,
     private readonly onBar: (bar: Bar) => void,
     private readonly onMode: (mode: LiveMode, detail?: string) => void,
+    private readonly backend: BarsBackend = { fetch: fetchBars, stream: openStream },
   ) {
     this.setMode('connecting');
     this.connect();
@@ -72,7 +79,7 @@ export class LiveFeed {
   }
 
   private connect(): void {
-    this.closeStream = openStream(
+    this.closeStream = this.backend.stream(
       this.target,
       (bar) => {
         if (this.stopped) return;
@@ -105,7 +112,7 @@ export class LiveFeed {
         : Math.ceil(stepOf(this.target.timeframe).between(last, Date.now() / 1000)) + 2;
     const limit = Math.min(Math.max(behind, 2), MAX_BARS_PER_REQUEST);
     try {
-      const response = await fetchBars(this.target, { limit });
+      const response = await this.backend.fetch(this.target, { limit });
       if (this.stopped) return;
       for (const bar of response.bars) {
         if (last === undefined || bar.time >= last) this.onBar(bar);

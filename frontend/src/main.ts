@@ -355,7 +355,6 @@ function save(): void {
   store(STORAGE_KEY, view);
 }
 
-let latest = 0;
 /** What the chart shows: the view as of the last load that worked. */
 let shown: (SymbolRef & Pick<View, 'timeframe' | 'extendedHours'>) | undefined;
 
@@ -381,7 +380,6 @@ function backToShown(): void {
 }
 
 async function show(): Promise<void> {
-  const request = ++latest;
   const symbol = currentSymbol();
   // Before the bars: the indicators decide how much history to load.
   indicators.setSymbol({ assetClass: view.assetClass, symbol });
@@ -395,7 +393,7 @@ async function show(): Promise<void> {
       timeframe: view.timeframe,
       session,
     });
-    if (request !== latest) return;
+    if (!instrument) return; // a later load took over
     const current = { assetClass: view.assetClass, symbol: instrument.symbol };
     view.symbols[view.assetClass] = instrument.symbol;
     view.timeframes[symbolKey(current)] = view.timeframe;
@@ -409,7 +407,6 @@ async function show(): Promise<void> {
     save();
     keepListedBars(); // after the chart, so fetching ahead does not hold it up
   } catch (error) {
-    if (request !== latest) return;
     backToShown();
     status(error instanceof ApiError ? error.message : String(error), true);
   }

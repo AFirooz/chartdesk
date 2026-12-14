@@ -112,7 +112,8 @@ backend/
 frontend/
   src/
     api/client.ts      # the only file that calls /api
-    chart/chart.ts     # chart setup, scale toggle, history loading
+    chart/chart.ts     # chart setup, theme, scale toggle; draws what shown-bars.ts reports
+    chart/shown-bars.ts  # which bars are on screen: loads, older pages, live updates, kept bars (no DOM)
     indicators/        # script.ts (the script API)  scripts/ (the indicators, by category)  layer.ts  store.ts
     drawings/          # line.ts  hline.ts  box.ts  frvp.ts  (one kind each)  kinds.ts  store.ts
     ui/                # toolbar.ts  search.ts
@@ -599,6 +600,7 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
   - Timeframe per symbol: `timeframes` in `chartdesk.view`, keyed `assetClass:symbol`. Opening a symbol with none keeps the current timeframe.
   - The indicator set switches before the bars are fetched, because it decides how much history to load.
   - **Older bars after a switch (2026-12-13):** a request for older bars sent while another symbol or timeframe was loading could answer after the new chart was drawn, and its bars were put in front of the new chart's. An answer now counts only if the chart it was asked for is still the one on screen.
+  - **One owner for the bars on screen (2026-12-13):** `frontend/src/chart/shown-bars.ts` (`ShownBars`) decides which bars are on screen: the first load, the newest bars merged into kept ones, older pages, live updates, and the bars kept for the list. It has no DOM and is handed the backend's fetch and stream, so its tests run in Node with a made-up backend (`shown-bars.test.ts`). `chart.ts` only draws what it reports (`chart`, `bars`, `bar`). One rule, in one place (`counts`): an answer or a live bar changes the screen only while the chart it was asked for is on screen and no other load is under way. `show` resolves to `undefined` when a later load took over, so `main.ts` keeps no load counter. After a failed load the chart on screen fetches its newest bars again, because live bars and answers that arrived during the load were dropped.
   - **A load that fails (2026-12-12):** the last chart stays on screen, so the indicators, the toolbar (asset class, timeframe, EXT) and the saved view go back to it, and its live updates go on. Before this the failed symbol's indicator set stayed in place over the old candles, and the old chart stopped updating.
   - The drawing list stays a pop-over from the left toolbar; moving it into the panel is left for the owner to ask.
   - The asset-class select and search box in the panel were removed (owner, 2026-12-10): "+" is the only way to add, so a symbol is added by opening it first.
