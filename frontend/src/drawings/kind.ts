@@ -2,26 +2,16 @@
 // with the kind (line.ts, hline.ts, box.ts, frvp.ts) and is listed once in kinds.ts;
 // the layer, the store and the menus ask the kind instead of checking which one it is.
 
-import type { AssetClass, Bar, Session, Timeframe } from '../api/client';
+import type { Bar } from '../api/client';
+import type { ChartContext } from '../chart/chart';
 import type { Step } from '../chart/step';
 import type { Tool } from './geometry';
 import type { Anchor, Drawing } from './types';
 
-/** The chart a drawing is on. */
-export interface DrawingContext {
-  assetClass: AssetClass;
-  symbol: string;
-  bars: Bar[];
-  step: Step; // moves by the chart's bars
-  timeframe: Timeframe;
-  session: Session; // the volume profile counts the same trading hours as the bars
-  precision: number;
-}
-
 /** What a tool may ask of the layer that runs it. */
 export interface ToolHost {
   /** Undefined before the first bars arrive. */
-  context(): DrawingContext | undefined;
+  context(): ChartContext | undefined;
   redraw(): void;
 }
 

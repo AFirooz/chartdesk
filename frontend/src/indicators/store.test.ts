@@ -7,6 +7,7 @@ import {
   resolveLines,
   restore,
   saveInstances,
+  warmupOf,
 } from './store';
 
 describe('restore', () => {
@@ -56,6 +57,15 @@ describe('restore', () => {
     expect(restore({ type: 'no-such-indicator' })).toBeNull();
     expect(restore(null)).toBeNull();
     expect(restore('lsma')).toBeNull();
+  });
+});
+
+describe('warm-up', () => {
+  it('is the most bars any of the indicators needs, and none without indicators', () => {
+    const dema = (length: number) => restore({ type: 'dema', inputs: { length } })!;
+    expect(warmupOf([])).toBe(0);
+    expect(warmupOf([createInstance(LSMA)])).toBe(25); // its length
+    expect(warmupOf([dema(20), dema(100), createInstance(LSMA)])).toBe(600);
   });
 });
 

@@ -43,6 +43,11 @@ export function defOf(type: string): IndicatorDef | undefined {
   return SCRIPTS.find((def) => def.type === type);
 }
 
+/** The most history any of these needs before its values settle, in bars. */
+export function warmupOf(instances: readonly Instance[]): number {
+  return Math.max(0, ...instances.map((instance) => defOf(instance.type)?.warmup?.(instance.inputs) ?? 0));
+}
+
 /** A new instance: the owner's saved default for the type (defaults.ts), else the built-in settings. */
 export function createInstance(def: IndicatorDef): Instance {
   const saved = indicatorDefault(def.type);

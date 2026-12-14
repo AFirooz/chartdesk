@@ -12,13 +12,12 @@ import {
   type ChartTimeframe,
   type SymbolRef,
 } from './api/client';
-import { stepOf } from './chart/step';
 import { Chart } from './chart/chart';
 import { DrawingLayer } from './drawings/layer';
 import type { Drawing } from './drawings/store';
 import { IndicatorLayer } from './indicators/layer';
 import { SCRIPTS } from './indicators/scripts';
-import { defOf } from './indicators/store';
+import { defOf, loadInstances, warmupOf, type Instance } from './indicators/store';
 import {
   checkWorkspaceFile,
   exportWorkspace,
@@ -112,8 +111,10 @@ const legend = new Legend(chartElement, indicators, (id) => {
     );
   }
 });
+/** The bars a chart with these indicators needs loaded: they settle on the bars before the ones in view. */
+const minBarsFor = (instances: readonly Instance[]): number => 1000 + warmupOf(instances);
 const syncNeeds = (): void => {
-  chart.setNeeds({ minBars: 1000 + indicators.warmup(), ...indicators.extent() });
+  chart.setNeeds({ minBars: minBarsFor(indicators.list()), ...indicators.extent() });
 };
 indicators.onChange = () => {
   legend.render();
@@ -168,11 +169,9 @@ async function deleteAllDrawings(): Promise<void> {
   if (await confirmDialog(message, 'Delete')) drawings.removeAll();
 }
 
-chart.onData = ({ assetClass, bars, timeframe, session, instrument }) => {
-  const step = stepOf(timeframe);
-  const precision = instrument.price_precision;
-  indicators.setData(bars, step, precision);
-  drawings.setContext({ assetClass, symbol: instrument.symbol, bars, step, timeframe, session, precision });
+chart.onContext = (context) => {
+  indicators.setContext(context);
+  drawings.setContext(context);
 };
 chart.onLive = (mode, detail) => toolbar.setLive(mode, detail);
 /** The message that recent bars may be missing, while it is up. */
@@ -380,8 +379,8 @@ function syncToolbar(): void {
 }
 
 /**
- * A load failed, so the last chart is still on screen: the view, the toolbar and the
- * indicators go back to it. Nothing to go back to when the first load fails.
+ * A load failed, so the last chart is still on screen: the view and the toolbar go back
+ * to it. Nothing to go back to when the first load fails.
  */
 function backToShown(): void {
   if (!shown) return;
@@ -389,31 +388,26 @@ function backToShown(): void {
   view.symbols[shown.assetClass] = shown.symbol;
   view.timeframe = shown.timeframe;
   view.extendedHours = shown.extendedHours;
-  indicators.setSymbol(shown);
-  chart.resend(); // the indicators dropped the bars when they left this symbol
   syncToolbar();
 }
 
 async function show(): Promise<void> {
-  const symbol = currentSymbol();
-  // Before the bars: the indicators decide how much history to load.
-  indicators.setSymbol({ assetClass: view.assetClass, symbol });
+  const opening = { assetClass: view.assetClass, symbol: currentSymbol() };
   syncToolbar();
   status('Loading…');
   try {
     const session = view.extendedHours ? 'extended' : 'regular';
-    const instrument = await chart.show({
-      assetClass: view.assetClass,
-      symbol,
-      timeframe: view.timeframe,
-      session,
-    });
+    // Its saved indicators say how much history to load. The layers on the chart hear of
+    // the symbol when its bars are on screen (chart.onContext), not before.
+    const instrument = await chart.show(
+      { ...opening, timeframe: view.timeframe, session },
+      minBarsFor(loadInstances(opening)),
+    );
     if (!instrument) return; // a later load took over
     const current = { assetClass: view.assetClass, symbol: instrument.symbol };
     view.symbols[view.assetClass] = instrument.symbol;
     view.timeframes[symbolKey(current)] = view.timeframe;
     shown = { ...current, timeframe: view.timeframe, extendedHours: view.extendedHours };
-    indicators.setSymbol(current);
     panel.setCurrent(current);
     toolbar.setInstrument(instrument);
     document.title = `${instrument.symbol} ${TIMEFRAME_LABELS[view.timeframe]}`;

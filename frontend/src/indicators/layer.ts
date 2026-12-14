@@ -19,6 +19,7 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import type { Bar, SymbolRef } from '../api/client';
+import type { ChartContext } from '../chart/chart';
 import { CrosshairLines } from '../chart/crosshair';
 import { formatValue } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
@@ -79,13 +80,19 @@ export class IndicatorLayer {
     private candles: ISeriesApi<SeriesType>,
   ) {}
 
-  /** Show this symbol's indicators. Its bars follow in `setData`. */
-  setSymbol({ assetClass, symbol }: SymbolRef): void {
-    if (this.symbol?.assetClass === assetClass && this.symbol.symbol === symbol) return;
-    this.symbol = { assetClass, symbol };
-    for (const id of [...this.drawn.keys()]) this.undraw(id);
-    this.instances = loadInstances(this.symbol);
-    this.bars = []; // the last symbol's bars: no lines until this one's arrive
+  /**
+   * The chart changed: new bars, or another symbol with its bars. Indicators are stored
+   * per asset class and symbol, so another symbol's saved ones replace these.
+   */
+  setContext({ assetClass, symbol, bars, step, precision }: ChartContext): void {
+    if (this.symbol?.assetClass !== assetClass || this.symbol.symbol !== symbol) {
+      for (const id of [...this.drawn.keys()]) this.undraw(id);
+      this.symbol = { assetClass, symbol };
+      this.instances = loadInstances(this.symbol);
+    }
+    this.bars = bars;
+    this.step = step;
+    this.precision = precision;
     this.drawAll();
     this.onChange?.();
   }
@@ -136,14 +143,6 @@ export class IndicatorLayer {
     this.changed();
   }
 
-  /** The most history any instance needs before its values settle, in bars. */
-  warmup(): number {
-    return Math.max(
-      0,
-      ...this.instances.map((instance) => defOf(instance.type)!.warmup?.(instance.inputs) ?? 0),
-    );
-  }
-
   /**
    * How far the lines reach relative to the bars: `lead` is the most bars any line
    * needs before its first value, `future` the most bars any line is drawn past the
@@ -165,15 +164,6 @@ export class IndicatorLayer {
       }
     }
     return { lead, future };
-  }
-
-  /** New bars from the chart. `step` moves by the chart's bars. */
-  setData(bars: Bar[], step: Step, precision: number): void {
-    this.bars = bars;
-    this.step = step;
-    this.precision = precision;
-    this.drawAll();
-    this.onChange?.();
   }
 
   /** Values under the crosshair, or at the last bar when it is off the chart. */

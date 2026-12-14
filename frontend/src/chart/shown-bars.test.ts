@@ -154,7 +154,7 @@ describe('ShownBars: loading a chart', () => {
     expect(changes).toEqual([]);
   });
 
-  it('keeps the chart on screen when a load fails, and fetches its newest bars again', async () => {
+  it('keeps the chart on screen, and live, while another one loads and when that load fails', async () => {
     const context = setup();
     const { backend, shown, changes } = context;
     await onScreen(context, 'A', bars(1, 3));
@@ -162,40 +162,40 @@ describe('ShownBars: loading a chart', () => {
 
     const loading = shown.show(key('B'));
     const failed = expect(loading).rejects.toBeInstanceOf(ApiError);
-    stream.send(bar(3, 9)); // dropped: another load is under way
-    expect(shown.bars.at(-1)!.close).toBe(1);
+    stream.send(bar(3, 9)); // A is still the chart on screen
+    expect(shown.key?.symbol).toBe('A');
+    expect(shown.bars.at(-1)!.close).toBe(9);
     await backend.calls[1]!.fail();
     await failed;
 
     expect(shown.key?.symbol).toBe('A');
     expect(stream.open).toBe(true);
-    expect(backend.calls[2]).toMatchObject({ symbol: 'A', page: { limit: 1000 } });
-    await backend.calls[2]!.answer([bar(3, 9), bar(4)]);
+    expect(backend.calls).toHaveLength(2); // nothing was missed, so nothing is fetched again
+    stream.send(bar(4));
     expect(shown.bars.map((b) => [b.time / HOUR, b.close])).toEqual([[1, 1], [2, 1], [3, 9], [4, 1]]);
-    expect(kinds(changes)).toEqual(['chart', 'bars']);
-
-    stream.send(bar(5)); // live bars count again
-    expect(hours(shown)).toEqual([1, 2, 3, 4, 5]);
+    expect(kinds(changes)).toEqual(['chart', 'bar', 'bar']);
   });
 
-  it('says so when the newest bars cannot be fetched after a failed load either', async () => {
+  it('loads a chart with the bars it needs; the chart on screen keeps its own number when the load fails', async () => {
     const context = setup();
     const { backend, shown } = context;
-    const stale: unknown[] = [];
-    shown.onStale = (error) => stale.push(error);
-    await onScreen(context, 'A', bars(1, 3));
+    await onScreen(context, 'A', bars(2001, 3000), true);
 
-    const loading = shown.show(key('B'));
+    const loading = shown.show(key('B'), 1800);
     const failed = expect(loading).rejects.toBeInstanceOf(ApiError);
+    expect(backend.calls[1]!.page).toEqual({ limit: 1800 });
     await backend.calls[1]!.fail();
     await failed;
-    await backend.calls[2]!.fail(); // the newest bars of A
-    expect(stale).toEqual([expect.any(ApiError)]);
+    expect(backend.calls).toHaveLength(2); // no older bars asked for A: it needs 1000
 
-    await vi.advanceTimersByTimeAsync(5000);
-    await backend.calls[3]!.answer(bars(3, 4));
-    expect(hours(shown)).toEqual([1, 2, 3, 4]);
-    expect(stale).toEqual([expect.any(ApiError), undefined]);
+    const next = shown.show(key('C'), 1800);
+    await backend.calls[2]!.answer(bars(2001, 3000), true);
+    await next;
+    shown.setMinBars(1800); // what the layers on C then say
+    expect(backend.calls[3]).toMatchObject({ symbol: 'C', page: { end: 2001 * HOUR } });
+
+    void shown.show(key('D'), 9000);
+    expect(backend.calls.at(-1)!.page).toEqual({ limit: 5000 }); // the API's limit
   });
 
   it('does not report the failure of a load that a later one replaced', async () => {
@@ -328,7 +328,7 @@ describe('ShownBars: older bars', () => {
     expect(hours(shown)).toEqual([17, 18, 19, 20, 21, 22]);
   });
 
-  it('drops an older page that arrives while another load is under way', async () => {
+  it('adds an older page that arrives while another chart loads', async () => {
     const context = setup();
     const { backend, shown, changes } = context;
     await onScreen(context, 'A', bars(10, 12), true);
@@ -337,8 +337,8 @@ describe('ShownBars: older bars', () => {
 
     void shown.show(key('B'));
     await backend.calls[1]!.answer(bars(7, 9));
-    expect(hours(shown)).toEqual([10, 11, 12]);
-    expect(changes).toEqual([]);
+    expect(hours(shown)).toEqual([7, 8, 9, 10, 11, 12]);
+    expect(changes).toEqual([{ kind: 'bars' }]);
   });
 
   it('adds only bars before the first one when fresh bars reached further back meanwhile', async () => {
@@ -371,10 +371,10 @@ describe('ShownBars: bars kept for the list', () => {
     shown.keep([key('B')]);
     await backend.calls[0]!.answer(bars(1, 3), true);
 
-    const loading = shown.show(key('B'));
+    const loading = shown.show(key('B'), 1500);
     expect(hours(shown)).toEqual([1, 2, 3]); // before any answer
     expect((await loading)?.symbol).toBe('B');
-    expect(backend.calls[1]).toMatchObject({ symbol: 'B', page: { limit: 1000 } });
+    expect(backend.calls[1]).toMatchObject({ symbol: 'B', page: { limit: 1500 } });
 
     await backend.calls[1]!.answer([bar(3, 9), bar(4)]);
     expect(shown.bars.map((b) => [b.time / HOUR, b.close])).toEqual([[1, 1], [2, 1], [3, 9], [4, 1]]);

@@ -10,12 +10,17 @@ const DEFAULT_BARS = 1000;
 const MAX_BARS_PER_REQUEST = 5000; // the API's limit
 const RETRY_MS = 5000; // after the newest bars could not be fetched
 
+const withinLimits = (count: number): number => Math.min(Math.max(count, DEFAULT_BARS), MAX_BARS_PER_REQUEST);
+
 export type BarsChange =
   | { kind: 'chart' } // another symbol, timeframe or session is on screen
   | { kind: 'bars' } // the same chart: older bars added, or the newest ones replaced
   | { kind: 'bar'; bar: Bar; past: boolean }; // one live bar; `past`: not the last bar
 
-/** One chart on screen. Answers and live bars are judged against the chart they were asked for. */
+/**
+ * One chart on screen. An answer or a live bar changes the screen only while the chart
+ * it was asked for is the one on screen.
+ */
 interface Loaded {
   readonly key: BarsKey;
   readonly instrument: Instrument;
@@ -40,7 +45,7 @@ export class ShownBars {
    */
   onStale?: (error?: unknown) => void;
   private current?: Loaded;
-  /** The load under way, if any. Until it ends, the chart on screen does not change. */
+  /** The load under way, if any. Until it ends, the chart on screen stays and stays live. */
   private pending?: object;
   private minBars = DEFAULT_BARS;
   private readonly cache: BarCache;
@@ -66,36 +71,40 @@ export class ShownBars {
   /**
    * Load a chart and put it on screen. Bars kept for a listed symbol go on screen at
    * once, and the newest bars are fetched and merged in after.
+   * `minBars`: how many bars this chart needs loaded (see `setMinBars`); the chart on
+   * screen keeps its own number until this one replaces it.
    * Resolves to `undefined` when a later `show` took over before this one ended.
    * Rejects with ApiError when the load failed; the chart on screen then stays.
    */
-  async show(key: BarsKey): Promise<Instrument | undefined> {
+  async show(key: BarsKey, minBars = this.minBars): Promise<Instrument | undefined> {
+    const wanted = withinLimits(minBars);
     this.remember();
     const kept = this.cache.get(key);
     if (kept) {
       this.pending = undefined;
+      this.minBars = wanted;
       void this.refresh(this.put(key, kept));
       return kept.instrument;
     }
     const load = (this.pending = {});
     let response: BarsResponse;
     try {
-      response = await this.backend.fetch(key, { limit: this.minBars });
+      response = await this.backend.fetch(key, { limit: wanted });
     } catch (error) {
       if (this.pending !== load) return undefined;
       this.pending = undefined;
-      this.carryOn();
       throw error;
     }
     if (this.pending !== load) return undefined;
     this.pending = undefined;
+    this.minBars = wanted;
     this.put(key, response);
     return response.instrument;
   }
 
-  /** Keep at least this many bars loaded when history allows. */
+  /** Keep at least this many bars of the chart on screen loaded, when history allows. */
   setMinBars(count: number): void {
-    this.minBars = Math.min(Math.max(count, DEFAULT_BARS), MAX_BARS_PER_REQUEST);
+    this.minBars = withinLimits(count);
     this.ensureMinBars();
   }
 
@@ -108,7 +117,7 @@ export class ShownBars {
     let loaded = false;
     try {
       const response = await this.backend.fetch(chart.key, { end: oldest.time });
-      if (!this.counts(chart)) return;
+      if (chart !== this.current) return;
       // Only bars before the first one: fresh bars merged in meanwhile may reach further back.
       const first = chart.bars[0]?.time ?? Infinity;
       const older = response.bars.filter((bar) => bar.time < first);
@@ -133,16 +142,6 @@ export class ShownBars {
     void this.cache.fill();
   }
 
-  /**
-   * Whether an answer or a live bar for `chart` may change the screen: only while that
-   * chart is on screen and no other load is under way. The layers drawn on the chart are
-   * told about the next symbol before its bars arrive, so they must not be handed the
-   * old chart's bars in between.
-   */
-  private counts(chart: Loaded): boolean {
-    return chart === this.current && !this.pending;
-  }
-
   private put(key: BarsKey, response: BarsResponse): Loaded {
     this.current?.live?.stop();
     window.clearTimeout(this.current?.retry);
@@ -159,7 +158,7 @@ export class ShownBars {
       chart.key,
       () => chart.bars.at(-1)?.time,
       (bar) => {
-        if (!this.counts(chart)) return;
+        if (chart !== this.current) return;
         const merge = mergeBar(chart.bars, bar);
         if (merge !== 'ignore') this.onChange?.({ kind: 'bar', bar, past: merge === 'history' });
       },
@@ -168,16 +167,6 @@ export class ShownBars {
     );
     this.onChange?.({ kind: 'chart' });
     return chart;
-  }
-
-  /**
-   * A load failed, so the chart on screen stays. Its newest bars are fetched again:
-   * live bars and answers that arrived during the load were dropped.
-   */
-  private carryOn(): void {
-    if (!this.current) return;
-    void this.refresh(this.current);
-    this.ensureMinBars();
   }
 
   /**
@@ -191,14 +180,12 @@ export class ShownBars {
       fresh = await this.backend.fetch(chart.key, { limit: this.minBars });
     } catch (error) {
       if (chart !== this.current) return;
-      if (this.counts(chart)) {
-        chart.stale = true;
-        this.onStale?.(error);
-      }
+      chart.stale = true;
+      this.onStale?.(error);
       chart.retry = window.setTimeout(() => void this.refresh(chart), RETRY_MS);
       return;
     }
-    if (!this.counts(chart)) return;
+    if (chart !== this.current) return;
     const first = fresh.bars[0];
     if (first) {
       chart.bars = withFresh(chart.bars, fresh.bars);

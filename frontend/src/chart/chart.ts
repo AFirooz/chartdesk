@@ -28,6 +28,7 @@ import { formatPrice } from './price';
 import { CountdownLabel, closeTime } from './countdown';
 import { CrosshairLines } from './crosshair';
 import { ShownBars, type BarsChange } from './shown-bars';
+import { stepOf, type Step } from './step';
 import { crosshairKind, formatCrosshair, formatTick, type CrosshairKind, type TickKind } from './time';
 
 const LOAD_MORE_WHEN_BARS_LEFT = 150; // fetch older bars when this few remain off-screen
@@ -65,12 +66,18 @@ function chartColors(theme: Theme): DeepPartial<ChartOptions> {
   };
 }
 
-export interface ChartData {
+/**
+ * The chart on screen, as the layers drawn on it (indicators, drawings) are told it:
+ * the symbol and its bars always together.
+ */
+export interface ChartContext {
   assetClass: AssetClass;
+  symbol: string; // as the provider spells it
   bars: Bar[];
+  step: Step; // moves by the chart's bars
   timeframe: Timeframe;
   session: Session;
-  instrument: Instrument;
+  precision: number; // decimals of a price
 }
 
 export class Chart {
@@ -80,8 +87,12 @@ export class Chart {
   series: ISeriesApi<SeriesType>;
   /** Called after a theme switch replaced `series`, for layers attached to it. */
   onSeriesChange?: (series: ISeriesApi<SeriesType>) => void;
-  /** Called whenever the bars change: a new symbol or timeframe, or older history arriving. */
-  onData?: (data: ChartData) => void;
+  /**
+   * Called whenever the chart on screen changes: another symbol, timeframe or session,
+   * older history arriving, or a live bar. While another chart is loading, and after a
+   * load that failed, the last chart is still the one on screen.
+   */
+  onContext?: (context: ChartContext) => void;
   /** Called when live updates connect, run, or fall back to polling. */
   onLive?: (mode: LiveMode, detail?: string) => void;
   /**
@@ -157,16 +168,13 @@ export class Chart {
    * Load and display a symbol. `session`: regular hours only, or with extended hours
    * (stocks). Bars kept for a listed symbol draw at once, and the newest bars are fetched
    * and merged in after.
+   * `minBars`: how many bars this chart needs loaded (`setNeeds` says it for the chart
+   * on screen; this one is not on screen yet).
    * Resolves to `undefined` when a later `show` took over before this one ended.
    * Rejects with ApiError when the load failed; the previous chart then stays.
    */
-  show(key: BarsKey): Promise<Instrument | undefined> {
-    return this.shown.show(key);
-  }
-
-  /** Tell the layers the bars again (`onData`), for one that dropped them. */
-  resend(): void {
-    this.emit();
+  show(key: BarsKey, minBars: number): Promise<Instrument | undefined> {
+    return this.shown.show(key, minBars);
   }
 
   /** Keep the bars of these symbols in the page (the owner's list), fetched ahead. */
@@ -206,7 +214,7 @@ export class Chart {
   }
 
   /**
-   * What the layers drawn on the chart need from it:
+   * What the layers drawn on the chart on screen need from it:
    * - `minBars`: keep at least this many bars loaded when history allows
    *   (recursive indicators need bars before the visible range to settle);
    * - `lead`: bars a line needs before its first value, so history loads that much earlier;
@@ -321,11 +329,12 @@ export class Chart {
     this.emit();
   }
 
-  /** Tell the layers (indicators, drawings) the bars changed. */
+  /** Tell the layers (indicators, drawings) the chart on screen changed. */
   private emit(): void {
     const { key, instrument, bars } = this.shown;
     if (!key || !instrument) return;
-    const { assetClass, timeframe, session } = key;
-    this.onData?.({ assetClass, bars, timeframe, session, instrument });
+    const { assetClass, symbol, timeframe, session } = key;
+    const step = stepOf(timeframe);
+    this.onContext?.({ assetClass, symbol, bars, step, timeframe, session, precision: instrument.price_precision });
   }
 }

@@ -19,13 +19,14 @@ import {
   type SeriesType,
   type Time,
 } from 'lightweight-charts';
+import type { ChartContext } from '../chart/chart';
 import { formatPrice } from '../chart/price';
 import { fixedStep, type Step } from '../chart/step';
 import { crosshairKind, formatCrosshair } from '../chart/time';
 import { startDrawing } from '../defaults';
 import { textOn, theme } from '../theme';
 import { PREVIEW_ID, indexToTime, timeToIndex, type Pixel, type Tool, type View } from './geometry';
-import type { DrawingContext, ToolHost } from './kind';
+import type { ToolHost } from './kind';
 import { DRAWING_KINDS, kindOf } from './kinds';
 import { moveDrawing, priceShift } from './move';
 import {
@@ -66,7 +67,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private hover?: Anchor; // where the mouse is while placing
   private drag?: Drag;
   private hiddenAll = false;
-  private context?: DrawingContext;
+  private context?: ChartContext;
   private requestUpdate?: () => void;
   private readonly paneView: IPrimitivePaneView;
   /** Each kind's tool; give one only drawings of its own kind. */
@@ -98,8 +99,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 
   // --- public ----------------------------------------------------------------
 
-  /** New bars, or a new symbol. Drawings are stored per asset class and symbol. */
-  setContext(next: DrawingContext): void {
+  /** The chart changed: new bars, or another symbol. Drawings are stored per asset class and symbol. */
+  setContext(next: ChartContext): void {
     const previous = this.context;
     this.context = next;
     if (previous?.assetClass !== next.assetClass || previous.symbol !== next.symbol) {
