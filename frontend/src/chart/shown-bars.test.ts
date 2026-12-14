@@ -178,6 +178,26 @@ describe('ShownBars: loading a chart', () => {
     expect(hours(shown)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it('says so when the newest bars cannot be fetched after a failed load either', async () => {
+    const context = setup();
+    const { backend, shown } = context;
+    const stale: unknown[] = [];
+    shown.onStale = (error) => stale.push(error);
+    await onScreen(context, 'A', bars(1, 3));
+
+    const loading = shown.show(key('B'));
+    const failed = expect(loading).rejects.toBeInstanceOf(ApiError);
+    await backend.calls[1]!.fail();
+    await failed;
+    await backend.calls[2]!.fail(); // the newest bars of A
+    expect(stale).toEqual([expect.any(ApiError)]);
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await backend.calls[3]!.answer(bars(3, 4));
+    expect(hours(shown)).toEqual([1, 2, 3, 4]);
+    expect(stale).toEqual([expect.any(ApiError), undefined]);
+  });
+
   it('does not report the failure of a load that a later one replaced', async () => {
     const { backend, shown } = setup();
     const first = shown.show(key('A'));
@@ -403,6 +423,64 @@ describe('ShownBars: bars kept for the list', () => {
     await freshA.answer(bars(1, 5));
     expect(hours(shown)).toEqual([21, 22, 23]);
     expect(changes).toEqual([]);
+  });
+
+  it('says so when the newest bars cannot be fetched, tries again every 5 s, and says when it worked', async () => {
+    const { backend, shown, changes } = setup();
+    const stale: unknown[] = [];
+    shown.onStale = (error) => stale.push(error);
+    shown.keep([key('B')]);
+    await backend.calls[0]!.answer(bars(1, 3));
+    await shown.show(key('B'));
+
+    await backend.calls[1]!.fail();
+    expect(stale).toHaveLength(1);
+    expect(stale[0]).toBeInstanceOf(ApiError);
+    expect(hours(shown)).toEqual([1, 2, 3]); // the kept bars stay
+
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(backend.calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(backend.calls[2]).toMatchObject({ symbol: 'B', page: { limit: 1000 } });
+    await backend.calls[2]!.fail();
+    expect(stale).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await backend.calls[3]!.answer(bars(3, 5));
+    expect(hours(shown)).toEqual([1, 2, 3, 4, 5]);
+    expect(stale).toEqual([expect.any(ApiError), expect.any(ApiError), undefined]);
+    expect(kinds(changes)).toEqual(['chart', 'bars']);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(backend.calls).toHaveLength(4); // nothing more to try
+  });
+
+  it('stops trying for the newest bars of a chart that left', async () => {
+    const context = setup();
+    const { backend, shown } = context;
+    const stale: unknown[] = [];
+    shown.onStale = (error) => stale.push(error);
+    shown.keep([key('B')]);
+    await backend.calls[0]!.answer(bars(1, 3));
+    await shown.show(key('B'));
+    await backend.calls[1]!.fail();
+
+    await onScreen(context, 'A', bars(1, 3));
+    const asked = backend.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(backend.calls).toHaveLength(asked);
+    expect(stale).toHaveLength(1);
+  });
+
+  it('says nothing when the newest bars arrive at the first try', async () => {
+    const { backend, shown } = setup();
+    const stale: unknown[] = [];
+    shown.onStale = (error) => stale.push(error);
+    shown.keep([key('B')]);
+    await backend.calls[0]!.answer(bars(1, 3));
+    await shown.show(key('B'));
+    await backend.calls[1]!.answer(bars(3, 4));
+    expect(stale).toEqual([]);
   });
 
   it('a kept chart takes over from a load under way', async () => {

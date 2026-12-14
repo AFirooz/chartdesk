@@ -33,7 +33,9 @@ The panel on the right holds your symbols, across asset classes, in your order.
   and indicators.
 - Listed symbols open at once: their bars are fetched ahead in the background
   (one at a time, after the chart loads) and kept in the page, then the newest
-  bars are fetched and merged in. Symbols not in the list load as before. A
+  bars are fetched and merged in. If that fetch fails, a red message over the
+  chart says that recent bars may be missing; it is tried again every 5 s and
+  the message goes when it works. Symbols not in the list load as before. A
   reload starts the page's copy over.
 - A symbol whose asset class has no data provider set up stays listed, greyed out.
 - The handle on the panel's left edge collapses it; open or closed is remembered.

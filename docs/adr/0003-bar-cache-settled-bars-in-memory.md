@@ -11,4 +11,4 @@ The bars service keeps bars in memory and nothing on disk. It caches only bars b
 
 - The current bar is never cached, and neither is a bar the provider is still filling in (Alpaca: everything from the bar that holds the 15-minute cut-off; see ADR 0012).
 - The cache holds the provider's native bars. Built timeframes and regular-hours bars (ADR 0013) are built from it on each request, so they share one cache.
-- The browser also keeps bars, for the symbols in the list only and in the page's memory only (`frontend/src/chart/bar-cache.ts`). Opening a kept chart draws it at once, then always fetches the newest bars and merges them in, so kept bars are never the last word.
+- The browser also keeps bars, for the symbols in the list only and in the page's memory only (`frontend/src/chart/bar-cache.ts`). Opening a kept chart draws it at once, then always fetches the newest bars and merges them in, so kept bars are never the last word. If that fetch fails, the chart says that recent bars may be missing and tries again every 5 s.

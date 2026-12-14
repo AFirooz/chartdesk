@@ -84,6 +84,11 @@ export class Chart {
   onData?: (data: ChartData) => void;
   /** Called when live updates connect, run, or fall back to polling. */
   onLive?: (mode: LiveMode, detail?: string) => void;
+  /**
+   * Called with the error when the newest bars of the chart on screen could not be
+   * fetched (it is tried again every 5 s), and with nothing once it worked.
+   */
+  onStale?: (error?: unknown) => void;
   private readonly shown = new ShownBars();
   private leadBars = 0;
   private futureBars = 0;
@@ -137,6 +142,7 @@ export class Chart {
     this.series = this.addPriceSeries();
     this.shown.onChange = (change) => this.draw(change);
     this.shown.onLive = (mode, detail) => this.onLive?.(mode, detail);
+    this.shown.onStale = (error) => this.onStale?.(error);
     this.api.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       if (!range) return;
       const info = this.series.barsInLogicalRange(range);

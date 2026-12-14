@@ -92,6 +92,12 @@ const view = loadView();
 const statusBox = document.getElementById('status')!;
 const chartElement = document.getElementById('chart')!;
 applyPageTheme();
+// Before the chart: the chart measures its place when it is made, and the list beside it
+// takes its width from the same row. Made after, the chart would open at the wrong zoom.
+const panel = new SymbolPanel(document.getElementById('panel')!, (item) =>
+  goTo(item.assetClass, item.symbol),
+);
+panel.onListChange = keepListedBars;
 const chart = new Chart(chartElement, theme());
 
 const indicators = new IndicatorLayer(chart.api, chart.series);
@@ -169,6 +175,19 @@ chart.onData = ({ assetClass, bars, timeframe, session, instrument }) => {
   drawings.setContext({ assetClass, symbol: instrument.symbol, bars, step, timeframe, session, precision });
 };
 chart.onLive = (mode, detail) => toolbar.setLive(mode, detail);
+/** The message that recent bars may be missing, while it is up. */
+let staleNote: string | undefined;
+chart.onStale = (error) => {
+  if (error === undefined) {
+    // Only this message is taken down: another one may have replaced it meanwhile.
+    if (staleNote !== undefined && statusBox.textContent === staleNote) status(null);
+    staleNote = undefined;
+    return;
+  }
+  const reason = error instanceof ApiError ? error.message : String(error);
+  staleNote = `The newest bars could not be loaded (${reason}). Recent bars may be missing. Trying again every 5 s.`;
+  status(staleNote, true);
+};
 chart.api.subscribeCrosshairMove((param) => {
   // Off the chart: wait a frame, so a mouse that moved onto the legend counts as over it.
   if (param.time === undefined) requestAnimationFrame(() => legend.setValues(indicators.valuesAt()));
@@ -287,10 +306,6 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
 );
 toolbar.setTheme(theme().name);
 
-const panel = new SymbolPanel(document.getElementById('panel')!, (item) =>
-  goTo(item.assetClass, item.symbol),
-);
-panel.onListChange = keepListedBars;
 let enabledClasses: AssetClass[] = [];
 
 /** Keep the bars of the listed symbols in the page, each on the timeframe it opens on. */

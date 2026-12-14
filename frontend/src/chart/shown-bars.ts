@@ -8,6 +8,7 @@ import { LiveFeed, mergeBar, type BarsBackend, type LiveMode } from './live';
 
 const DEFAULT_BARS = 1000;
 const MAX_BARS_PER_REQUEST = 5000; // the API's limit
+const RETRY_MS = 5000; // after the newest bars could not be fetched
 
 export type BarsChange =
   | { kind: 'chart' } // another symbol, timeframe or session is on screen
@@ -22,6 +23,9 @@ interface Loaded {
   hasMore: boolean;
   loadingOlder: boolean;
   live?: LiveFeed;
+  /** The newest bars could not be fetched, and `onStale` was told. */
+  stale: boolean;
+  retry?: number;
 }
 
 export class ShownBars {
@@ -29,6 +33,12 @@ export class ShownBars {
   onChange?: (change: BarsChange) => void;
   /** Called when live updates connect, run, or fall back to polling. */
   onLive?: (mode: LiveMode, detail?: string) => void;
+  /**
+   * Called with the error when the newest bars of the chart on screen could not be
+   * fetched, so recent bars may be missing; the fetch is tried again every 5 s.
+   * Called with nothing once it worked.
+   */
+  onStale?: (error?: unknown) => void;
   private current?: Loaded;
   /** The load under way, if any. Until it ends, the chart on screen does not change. */
   private pending?: object;
@@ -135,12 +145,14 @@ export class ShownBars {
 
   private put(key: BarsKey, response: BarsResponse): Loaded {
     this.current?.live?.stop();
+    window.clearTimeout(this.current?.retry);
     const chart: Loaded = {
       key: { ...key, symbol: response.instrument.symbol },
       instrument: response.instrument,
       bars: [...response.bars], // live updates change these; not the kept copy
       hasMore: response.has_more,
       loadingOlder: false,
+      stale: false,
     };
     this.current = chart;
     chart.live = new LiveFeed(
@@ -168,17 +180,34 @@ export class ShownBars {
     this.ensureMinBars();
   }
 
-  /** Merge the newest bars into the chart's; it stays as it is if this fails. */
+  /**
+   * Merge the newest bars into the chart's. If the fetch fails the chart stays as it is,
+   * `onStale` is told, and it is tried again for as long as the chart is on screen.
+   */
   private async refresh(chart: Loaded): Promise<void> {
+    window.clearTimeout(chart.retry);
+    let fresh: BarsResponse;
     try {
-      const fresh = await this.backend.fetch(chart.key, { limit: this.minBars });
-      const first = fresh.bars[0];
-      if (!this.counts(chart) || !first) return;
+      fresh = await this.backend.fetch(chart.key, { limit: this.minBars });
+    } catch (error) {
+      if (chart !== this.current) return;
+      if (this.counts(chart)) {
+        chart.stale = true;
+        this.onStale?.(error);
+      }
+      chart.retry = window.setTimeout(() => void this.refresh(chart), RETRY_MS);
+      return;
+    }
+    if (!this.counts(chart)) return;
+    const first = fresh.bars[0];
+    if (first) {
       chart.bars = withFresh(chart.bars, fresh.bars);
       if (chart.bars[0] === first) chart.hasMore = fresh.has_more; // no older kept bars before it
       this.onChange?.({ kind: 'bars' });
-    } catch {
-      // The live feed reports a lost connection; the bars on screen stay.
+    }
+    if (chart.stale) {
+      chart.stale = false;
+      this.onStale?.();
     }
   }
 
