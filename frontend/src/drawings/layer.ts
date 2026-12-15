@@ -36,10 +36,11 @@ import { resolveStyle } from './style';
 
 export type ToolName = 'select' | DrawingKind;
 
-type Drag =
-  | { mode: 'handle'; id: string; handle: number }
-  // Moving the whole drawing: where the mouse went down, and the drawing then.
-  | { mode: 'move'; id: string; logical: number; price: number; original: Drawing };
+/** `original`: the drawing when the mouse went down, which Escape puts back. */
+type Drag = { id: string; original: Drawing } & (
+  | { mode: 'handle'; handle: number }
+  | { mode: 'move'; logical: number; price: number } // the whole drawing; where the mouse went down
+);
 
 const HANDLE_RADIUS = 4;
 const HANDLE_GRAB = 8;
@@ -359,10 +360,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     const handle = this.handleAt(at);
     const hit = handle >= 0 ? this.set.current() : this.drawingAt(at);
     if (hit && !hit.locked) {
-      if (handle >= 0) this.drag = { mode: 'handle', id: hit.id, handle };
+      if (handle >= 0) this.drag = { mode: 'handle', id: hit.id, original: hit, handle };
       else {
         const point = this.logicalAt(at);
-        if (point) this.drag = { mode: 'move', id: hit.id, ...point, original: hit };
+        if (point) this.drag = { mode: 'move', id: hit.id, original: hit, ...point };
       }
     }
     if (this.drag) {
@@ -418,12 +419,21 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (target.closest('dialog')) return;
     if (target.closest('input, select, textarea') && event.key !== 'Escape') return;
     if (event.key === 'Escape') {
-      if (this.tool !== 'select') this.setTool('select'); // cancels a drawing in progress
+      if (this.drag) this.cancelDrag();
+      else if (this.tool !== 'select') this.setTool('select'); // cancels a drawing in progress
       else this.set.select(undefined);
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       const selected = this.set.current();
       if (selected) this.remove(selected.id);
     }
+  }
+
+  /** The drawing goes back to where the drag began and stays selected. Nothing is saved. */
+  private cancelDrag(): void {
+    const drag = this.drag;
+    if (!drag) return;
+    this.drag = undefined;
+    this.set.move(drag.id, () => drag.original);
   }
 
   /** A drag ends when its drawing is no longer the selected one on screen (deleted, or hidden). */

@@ -310,7 +310,7 @@ Each is a pure function from bars to one or more arrays of `{time, value}`, draw
 | FRVP | Click start, click end | Start time, end time, options (see FRVP) |
 
 - **Anchors are data coordinates,** never pixels, so drawings survive zoom, scroll, timeframe changes and the log toggle.
-- **Editing:** select by click, drag an anchor to adjust, Delete or Backspace to remove (a Mac's delete key is Backspace), Escape to cancel a drawing in progress.
+- **Editing:** select by click, drag an anchor to adjust, Delete or Backspace to remove (a Mac's delete key is Backspace), Escape to cancel a drawing in progress, or a drag (the drawing goes back to where it was and stays selected; nothing is saved).
 - **Persistence:** browser `localStorage`, keyed by asset class and symbol. Indicator settings, the last symbol, timeframe and scale mode are saved the same way. (Since F5: the backend's workspace file, through `frontend/src/storage.ts`.)
 - **Build or reuse, decided 2026-12-07: built.** `lightweight-charts-drawing` 0.11.2 is MIT and declares `lightweight-charts ^5.0.0`, so it passes the brief's two tests. It was not used because the FRVP tool needs its own placing, selecting, dragging and saving code anyway, and one mechanism for all four tools is less code than two; the package is 2.9 MB unpacked for two shapes; it has gone from 0.1 to 0.11 with one anonymous maintainer, which is a poor fit for an app that will hold broker credentials. The three tools are small series-primitive drawings in `drawings/`.
 - **As built:** tools are click, then click. One primitive draws every drawing. Clicking a drawing selects it without blocking the chart's pan; only grabbing a handle (or a horizontal line) takes the mouse from the chart. An anchor seen on a coarser timeframe sits on the bar that contains its time; times outside the loaded bars are placed by stepping the timeframe.
@@ -919,7 +919,7 @@ Decide small things yourself, ask before anything that changes the shape of the 
 
 Nothing below blocks milestones 0 to 5 except the first item.
 
-- [ ] Create an empty public GitHub repo and give the agent its name and push access
+- [x] Create a public GitHub repo (`AFirooz/chartdesk`); the owner commits and pushes
 - [x] Choose a licence for the project's own code: AGPL-3.0-only with credit to the author (2026-12-11)
 - [x] Create a free Alpaca account and put the key ID and secret in `.env` (milestone 6, done)
 - [x] Create an OANDA demo account and put its API token in `.env` (milestone 7, done)

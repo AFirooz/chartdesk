@@ -164,7 +164,7 @@ press-and-drag.
 
 - **Select and edit.** Click a drawing to select it. Drag its body to move it
   whole, or a handle to reshape it. Delete or Backspace removes it; Escape
-  cancels a drawing in progress.
+  cancels a drawing in progress, or a drag (the drawing goes back to where it was).
 - **Defaults.** In a drawing's settings, **Save as default** makes new drawings
   of that tool start with its style and options (extend; for the volume profile
   rows, value area, transparent fills and dates). **Reset** and **Forget default**
@@ -361,8 +361,8 @@ no login of its own, so do not expose it to a network.
 | Coinbase | Crypto | Nothing | Working |
 | Alpaca | Stocks and ETFs | API key ID and secret (free plan is enough) | Working |
 | OANDA | FX | Demo account token | Working |
-| Schwab | Stocks and ETFs | OAuth app key and secret | Not built yet (milestone 8) |
-| FOREX.com | FX | Username, password, AppKey | Not built yet (milestone 9) |
+| Schwab | Stocks and ETFs | OAuth app key and secret | Not planned: Alpaca covers stocks and ETFs |
+| FOREX.com | FX | Username, password, AppKey | Not planned: OANDA covers FX |
 
 ### Coinbase
 
