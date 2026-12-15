@@ -197,6 +197,50 @@ describe('SavedWork', () => {
       expect(backend.patches.map((patch) => patch.entries)).toEqual([{ 'chartdesk.view': 2 }]);
     });
 
+    it('does not send a value equal to the one the file has, but keeps the browser copy', async () => {
+      const view = { timeframe: '1d', symbols: { crypto: 'BTC/USD' } };
+      const { work, backend, store } = await started({ workspace: { 'chartdesk.view': view, 'chartdesk.theme': 'dark' } });
+      work.save('chartdesk.view', structuredClone(view));
+      work.saveText('chartdesk.theme', 'dark');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(backend.patches).toHaveLength(0);
+      expect(store.data.get('chartdesk.view')).toBe(JSON.stringify(view));
+
+      work.save('chartdesk.view', { ...view, timeframe: '1h' });
+      work.saveText('chartdesk.theme', 'mono');
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY);
+      expect(sent(backend)).toEqual([
+        ['workspace', { 'chartdesk.view': { ...view, timeframe: '1h' }, 'chartdesk.theme': 'mono' }, false],
+      ]);
+    });
+
+    it('sends a value saved again after its first save failed, and one put back to what the file has', async () => {
+      const { work, backend } = await started({ workspace: { 'chartdesk.view': 1 } });
+      work.save('chartdesk.view', 2);
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY);
+      await backend.patches[0]!.fail();
+      work.save('chartdesk.view', 2); // equal to the value held, which the file never got
+      await vi.advanceTimersByTimeAsync(RETRY);
+      expect(backend.patches.map((patch) => patch.entries)).toEqual([{ 'chartdesk.view': 2 }, { 'chartdesk.view': 2 }]);
+      await backend.patches[1]!.ok();
+
+      work.save('chartdesk.view', 3);
+      work.save('chartdesk.view', 2); // back to the file's value before 3 was sent: 3 must not go
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY);
+      expect(backend.patches.slice(2).map((patch) => patch.entries)).toEqual([{ 'chartdesk.view': 2 }]);
+      await backend.patches[2]!.ok();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(backend.patches).toHaveLength(3);
+    });
+
+    it('saves a key again after it was forgotten', async () => {
+      const { work, backend } = await started({ workspace: { 'chartdesk.view': 1 } });
+      work.forget('chartdesk.view');
+      work.save('chartdesk.view', 1);
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY);
+      expect(backend.patches.map((patch) => patch.entries)).toEqual([{ 'chartdesk.view': 1 }]);
+    });
+
     it('hands out and keeps copies, so a later change to the object is not saved by accident', async () => {
       const { work } = await started({ workspace: {} });
       const value = { list: [1] };

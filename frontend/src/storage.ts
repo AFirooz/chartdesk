@@ -175,11 +175,14 @@ export class SavedWork {
     }
   }
 
+  /** Keep a value. One equal to the value already held is not sent to the file again. */
   save(key: string, value: unknown): void {
     const copy = structuredClone(value) as unknown;
+    const raw = JSON.stringify(copy);
+    const same = this.cache.has(key) && JSON.stringify(this.cache.get(key)) === raw;
     this.cache.set(key, copy);
-    this.browserSet(key, JSON.stringify(value));
-    this.write(key, copy);
+    this.browserSet(key, raw);
+    if (!same) this.write(key, copy);
   }
 
   forget(key: string): void {
@@ -198,9 +201,10 @@ export class SavedWork {
   }
 
   saveText(key: string, value: string): void {
+    const same = this.cache.get(key) === value;
     this.cache.set(key, value);
     this.browserSet(key, value);
-    this.write(key, value);
+    if (!same) this.write(key, value);
   }
 
   /** Where saves go: the backend's workspace file, or this browser only. */
