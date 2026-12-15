@@ -57,7 +57,7 @@ Version 1 is one chart in a desktop browser with three indicators, three drawing
 
 - Order placement or anything that touches account balances or positions
 - A database or disk cache (use an in-memory cache until it is measurably slow)
-- User accounts, Docker, cloud hosting, mobile layout
+- User accounts, Docker, cloud hosting, mobile layout (Docker: asked for by the owner on 2026-12-15, to run the app on this machine only; see F16)
 - Multi-chart layouts, alerts, a plugin system, a scripting language (F10's indicator scripts are TypeScript files in the repo, built with the app; that is not a scripting language in the app)
 - Aggregated crypto volume across exchanges (planned later; see Milestones)
 
@@ -810,6 +810,23 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
 
 - **Asked:** remove the short wait when switching symbols; keep bars for the symbols in the right-hand list, not the last 10 opened; no over-engineering.
 - **As built (2026-12-11):** `frontend/src/chart/bar-cache.ts`, in the page's memory only. After each chart load, `main.ts` hands the chart the list's keys (asset class, symbol, that symbol's last timeframe or the current one, the session); the cache drops other keys and fetches the missing ones one at a time (1000 bars). Leaving a chart stores its bars (newest 5000, with live and older history) if listed. Opening a kept key draws it at once, then fetches the newest bars and merges them (`withFresh`: same times replaced, older kept if they reach the fresh ones, newer live bars kept). A backend cache file was considered and left out: it helps only after a backend restart, and Alpaca's split-adjusted history would go stale after a split.
+
+### F16. Run in Docker, in the background (owner, 2026-12-15)
+
+- **Asked:** "create a docker image and container so that it's easy to run in the background and set it up."
+- **Not built yet.** It reverses "Docker" under "Not in version 1" and in ADR 0010 (`docs/adr/0010-read-only-local-only.md`), which lists Docker as out of scope. Amend ADR 0010 when this is built: Docker is a second way to run the app on this machine, not a way to host it.
+- **Proposed shape** (confirm with the owner before building):
+  - **One image, one container.** Two build stages: Node builds `frontend/dist`; a Python image installs from `uv.lock` with uv and runs uvicorn. No second web server.
+  - **The backend serves the built frontend.** Nothing does today: Vite serves it in `make dev`. A small change in `backend/main.py` serves `frontend/dist` when it exists, so `make dev` stays as it is.
+  - **In the background:** a `compose.yaml` with `restart: unless-stopped`. Start with `docker compose up -d`; it comes back after a reboot.
+  - **Still this machine only.** The port is published as `127.0.0.1:<port>:8000`, never on every address. Inside the container uvicorn has to listen on `0.0.0.0` (the container's own network), so the host-side publish is what keeps the app off the network; a test reads `compose.yaml` and fails if the publish is not on `127.0.0.1`.
+  - **Secrets stay out of the image.** `.env` is handed in when the container starts (`env_file`), never copied in. A `.dockerignore` keeps `.env`, `data/`, `node_modules/`, `.venv/` and the screenshots out of the build.
+  - **The owner's work stays on the host.** `data/` is mounted as a directory (`./data:/app/data`), not file by file: the workspace is saved by writing a new file and renaming it, and its `.bak` sits beside it. `config.toml` is mounted read-only. Rebuilding the image loses nothing.
+  - **Setup** in `README.md` and `docs/guide.md`, beside `make dev`: copy `.env.example` to `.env`, fill it in, `docker compose up -d`, open `http://127.0.0.1:<port>`.
+- **Open for the owner:**
+  - The port on the host (8000 is taken on the owner's machine; `make dev` runs with 8010).
+  - Built on this machine only, or also published as an image (for example on GitHub's registry) so others can run it without building.
+  - `make dev` stays the way to develop, and Docker is for running (proposed).
 
 ### Later, not planned yet
 
