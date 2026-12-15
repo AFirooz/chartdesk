@@ -139,7 +139,7 @@ The owner's free text about one instrument.
 _Avoid_: Comment, annotation
 
 **View**:
-How the chart is currently shown: the instrument, its timeframe, the scale and the toggles.
+How the chart is shown: the instrument on screen, the scale and the toggles, and what each asset class and instrument last opened on.
 _Avoid_: Layout, state
 
 **Workspace**:

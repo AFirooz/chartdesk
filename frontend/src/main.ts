@@ -1,15 +1,12 @@
-// Wires the toolbar, the symbol list and the layers to the chart, and remembers
-// the last view.
+// Wires the toolbar, the symbol list and the layers to the chart, and keeps the view
+// (view.ts) in step with the chart on screen.
 
 import {
   ApiError,
-  CHART_TIMEFRAMES,
   TIMEFRAME_LABELS,
   fetchAssetClasses,
-  symbolKey,
   type AssetClass,
   type AssetClassInfo,
-  type ChartTimeframe,
   type SymbolRef,
 } from './api/client';
 import { Chart } from './chart/chart';
@@ -22,8 +19,6 @@ import {
   checkWorkspaceFile,
   exportWorkspace,
   importWorkspace,
-  load,
-  save as store,
   storageMode,
   storageProblem,
 } from './storage';
@@ -38,64 +33,27 @@ import { Legend } from './ui/legend';
 import { ScaleCorner } from './ui/scale-corner';
 import { SymbolPanel } from './ui/symbol-panel';
 import { Toolbar } from './ui/toolbar';
+import {
+  barsKeyOf,
+  loadView,
+  opened,
+  openingFor,
+  openingOf,
+  saveView,
+  symbolOf,
+  type Opening,
+} from './view';
 
-const STORAGE_KEY = 'chartdesk.view';
-const FIRST_SYMBOL: Record<AssetClass, string> = {
-  crypto: 'BTC/USD',
-  equity: 'AAPL',
-  fx: 'EUR/USD',
-};
-
-interface View {
-  assetClass: AssetClass;
-  symbols: Partial<Record<AssetClass, string>>; // last symbol per asset class
-  timeframe: ChartTimeframe;
-  timeframes: Record<string, ChartTimeframe>; // last timeframe per symbol, by symbolKey
-  logScale: boolean;
-  countdown: boolean; // the time left in the current bar, under the last price
-  extendedHours: boolean; // stocks: pre-market and after-hours bars too, not only 09:30-16:00
-}
-
-function validTimeframe(value: unknown): ChartTimeframe | undefined {
-  if (value === '1m') return '5m'; // 1m left the toolbar
-  return CHART_TIMEFRAMES.includes(value as ChartTimeframe) ? (value as ChartTimeframe) : undefined;
-}
-
-function loadView(): View {
-  const fallback: View = {
-    assetClass: 'crypto',
-    symbols: {},
-    timeframe: '1d',
-    timeframes: {},
-    logScale: false,
-    countdown: false,
-    extendedHours: false,
-  };
-  const saved = load(STORAGE_KEY);
-  const view: View = { ...fallback, ...(typeof saved === 'object' ? saved : {}) };
-  if (!(view.assetClass in FIRST_SYMBOL)) view.assetClass = fallback.assetClass;
-  view.timeframe = validTimeframe(view.timeframe) ?? fallback.timeframe;
-  view.logScale = view.logScale === true;
-  view.countdown = view.countdown === true;
-  view.extendedHours = view.extendedHours === true;
-  const timeframes: Record<string, ChartTimeframe> = {};
-  for (const [key, value] of Object.entries(view.timeframes ?? {})) {
-    const timeframe = validTimeframe(value);
-    if (timeframe) timeframes[key] = timeframe;
-  }
-  view.timeframes = timeframes;
-  return view;
-}
-
-const view = loadView();
+/** The chart on screen and how it is shown. Before the first chart: the one to open again. */
+let view = loadView();
+/** What the toolbar shows and the next click builds on: the chart being opened, else the one on screen. */
+let target = openingOf(view);
 const statusBox = document.getElementById('status')!;
 const chartElement = document.getElementById('chart')!;
 applyPageTheme();
 // Before the chart: the chart measures its place when it is made, and the list beside it
 // takes its width from the same row. Made after, the chart would open at the wrong zoom.
-const panel = new SymbolPanel(document.getElementById('panel')!, (item) =>
-  goTo(item.assetClass, item.symbol),
-);
+const panel = new SymbolPanel(document.getElementById('panel')!, (item) => goTo(item));
 panel.onListChange = keepListedBars;
 const chart = new Chart(chartElement, theme());
 
@@ -162,7 +120,7 @@ async function deleteAllDrawings(): Promise<void> {
   const count = drawings.deletableCount();
   if (count === 0) return;
   const locked = drawings.list().length - count;
-  const symbol = currentSymbol();
+  const { symbol } = openingOf(view);
   const message =
     `Delete ${count} drawing${count === 1 ? '' : 's'} on ${symbol}?` +
     (locked > 0 ? ` ${locked} locked drawing${locked === 1 ? ' is' : 's are'} kept.` : '');
@@ -201,12 +159,12 @@ const scaleCorner = new ScaleCorner(chart.api, {
     refreshScale();
   },
   onLog: (on) => {
-    view.logScale = on;
+    view = { ...view, logScale: on };
     applyScale(); // turning log on or off also turns auto on
     drawings.refresh();
   },
   onCountdown: (on) => {
-    view.countdown = on;
+    view = { ...view, countdown: on };
     applyScale();
   },
 });
@@ -285,17 +243,12 @@ function savedWhere(): string {
 
 const toolbar = new Toolbar(document.getElementById('toolbar')!, {
   onAddIndicator: (type) => indicators.add(type),
-  onAssetClass: (assetClass) => goTo(assetClass, view.symbols[assetClass] ?? FIRST_SYMBOL[assetClass]),
-  onInstrument: (instrument) => goTo(instrument.asset_class, instrument.symbol),
+  onAssetClass: (assetClass) => goTo(symbolOf(view, assetClass)),
+  onInstrument: (instrument) => goTo({ assetClass: instrument.asset_class, symbol: instrument.symbol }),
   onTimeframe: (timeframe) => {
-    if (timeframe === view.timeframe) return;
-    view.timeframe = timeframe;
-    void show();
+    if (timeframe !== target.timeframe) void show({ ...target, timeframe });
   },
-  onExtendedHours: (on) => {
-    view.extendedHours = on;
-    void show();
-  },
+  onExtendedHours: (on) => void show({ ...target, extendedHours: on }),
   onTheme: (name) => applyTheme(name),
   onExportWorkspace: () => void exportToFile(),
   onImportWorkspace: importFromFile,
@@ -308,28 +261,15 @@ toolbar.setTheme(theme().name);
 
 let enabledClasses: AssetClass[] = [];
 
-/** Keep the bars of the listed symbols in the page, each on the timeframe it opens on. */
+/** Keep the bars of the listed symbols in the page, each as it opens from the chart on screen. */
 function keepListedBars(): void {
-  const session = view.extendedHours ? 'extended' : 'regular';
   const listed = panel.symbols.filter((item) => enabledClasses.includes(item.assetClass));
-  chart.keepBars(
-    listed.map(({ assetClass, symbol }) => {
-      const timeframe = view.timeframes[symbolKey({ assetClass, symbol })] ?? view.timeframe;
-      return { assetClass, symbol, timeframe, session };
-    }),
-  );
+  chart.keepBars(listed.map((item) => barsKeyOf(openingFor(view, item))));
 }
 
 /** Load a symbol on its own last timeframe (or keep the current one if it has none). */
-function goTo(assetClass: AssetClass, symbol: string): void {
-  view.assetClass = assetClass;
-  view.symbols[assetClass] = symbol;
-  view.timeframe = view.timeframes[symbolKey({ assetClass, symbol })] ?? view.timeframe;
-  void show();
-}
-
-function currentSymbol(): string {
-  return view.symbols[view.assetClass] ?? FIRST_SYMBOL[view.assetClass];
+function goTo(symbol: SymbolRef): void {
+  void show(openingFor(view, symbol, target));
 }
 
 /** Restyle everything at once, without a reload and without moving the view. */
@@ -358,7 +298,7 @@ function applyScale(): void {
   chart.setLogScale(view.logScale);
   chart.setCountdown(view.countdown);
   refreshScale();
-  save();
+  saveView(view);
 }
 
 /** The corner buttons as the chart is now; the library turns auto off when the axis is dragged. */
@@ -366,58 +306,35 @@ function refreshScale(): void {
   scaleCorner.set({ auto: chart.autoScale, log: view.logScale, countdown: view.countdown });
 }
 
-function save(): void {
-  store(STORAGE_KEY, view);
-}
-
-/** What the chart shows: the view as of the last load that worked. */
-let shown: (SymbolRef & Pick<View, 'timeframe' | 'extendedHours'>) | undefined;
-
 function syncToolbar(): void {
-  toolbar.setAssetClass(view.assetClass);
-  toolbar.setTimeframe(view.timeframe);
-  toolbar.setExtendedHours(view.extendedHours, view.assetClass === 'equity');
+  toolbar.setAssetClass(target.assetClass);
+  toolbar.setTimeframe(target.timeframe);
+  toolbar.setExtendedHours(target.extendedHours, target.assetClass === 'equity');
 }
 
-/**
- * A load failed, so the last chart is still on screen: the view and the toolbar go back
- * to it. Nothing to go back to when the first load fails.
- */
-function backToShown(): void {
-  if (!shown) return;
-  view.assetClass = shown.assetClass;
-  view.symbols[shown.assetClass] = shown.symbol;
-  view.timeframe = shown.timeframe;
-  view.extendedHours = shown.extendedHours;
-  syncToolbar();
-}
-
-async function show(): Promise<void> {
-  const opening = { assetClass: view.assetClass, symbol: currentSymbol() };
+/** Open a chart. The view takes it up, and is saved, only once its bars are on screen. */
+async function show(opening: Opening): Promise<void> {
+  target = opening;
   syncToolbar();
   status('Loading…');
   try {
-    const session = view.extendedHours ? 'extended' : 'regular';
     // Its saved indicators say how much history to load. The layers on the chart hear of
     // the symbol when its bars are on screen (chart.onContext), not before.
-    const instrument = await chart.show(
-      { ...opening, timeframe: view.timeframe, session },
-      minBarsFor(loadInstances(opening)),
-    );
+    const instrument = await chart.show(barsKeyOf(opening), minBarsFor(loadInstances(opening)));
     if (!instrument) return; // a later load took over
-    const current = { assetClass: view.assetClass, symbol: instrument.symbol };
-    view.symbols[view.assetClass] = instrument.symbol;
-    view.timeframes[symbolKey(current)] = view.timeframe;
-    shown = { ...current, timeframe: view.timeframe, extendedHours: view.extendedHours };
-    panel.setCurrent(current);
+    view = opened(view, opening, instrument.symbol);
+    target = openingOf(view);
+    panel.setCurrent(target);
     toolbar.setInstrument(instrument);
     document.title = `${instrument.symbol} ${TIMEFRAME_LABELS[view.timeframe]}`;
     refreshScale(); // a new chart starts with auto on
     status(null);
-    save();
+    saveView(view);
     keepListedBars(); // after the chart, so fetching ahead does not hold it up
   } catch (error) {
-    backToShown();
+    // The last chart is still on screen: the toolbar goes back to it.
+    target = openingOf(view);
+    syncToolbar();
     status(error instanceof ApiError ? error.message : String(error), true);
   }
 }
@@ -446,9 +363,10 @@ async function start(): Promise<void> {
     status('No data provider is set up. Check config.toml.', true);
     return;
   }
-  if (!enabled.includes(view.assetClass)) view.assetClass = enabled[0]!;
+  // An asset class that is no longer set up cannot be opened again.
+  if (!enabled.includes(view.assetClass)) view = { ...view, assetClass: enabled[0]! };
   applyScale();
-  await show();
+  await show(openingOf(view));
 }
 
 void start();
