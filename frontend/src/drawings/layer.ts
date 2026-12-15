@@ -1,6 +1,7 @@
 // Draws the drawings on the chart and handles the mouse and keyboard for them:
 // placing a new one, selecting, moving it whole or by a handle, Delete and Escape.
 // Settings open from the drawing bar's settings button only, not by double-click.
+// Which drawings there are, the selection and "hide all" are the set's (set.ts).
 //
 // One series primitive renders every drawing. Mouse events are taken in the capture
 // phase on the chart container, so the chart does not pan while a drawing is being
@@ -29,18 +30,8 @@ import { PREVIEW_ID, indexToTime, timeToIndex, type Pixel, type Tool, type View 
 import type { ToolHost } from './kind';
 import { DRAWING_KINDS, kindOf } from './kinds';
 import { moveDrawing, priceShift } from './move';
-import {
-  loadAllHidden,
-  loadDrawings,
-  loadLastStyles,
-  saveAllHidden,
-  saveDrawings,
-  saveLastStyle,
-  shownOnScale,
-  type Anchor,
-  type Drawing,
-  type DrawingKind,
-} from './store';
+import { DrawingSet } from './set';
+import { loadLastStyles, type Anchor, type Drawing, type DrawingKind } from './store';
 import { resolveStyle } from './style';
 
 export type ToolName = 'select' | DrawingKind;
@@ -61,12 +52,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   onChange?: () => void;
 
   private tool: ToolName = 'select';
-  private drawings: Drawing[] = [];
-  private selected?: string;
+  private readonly set = new DrawingSet(() => this.isLog());
   private pending: Anchor[] = []; // anchors already clicked for the drawing being placed
   private hover?: Anchor; // where the mouse is while placing
   private drag?: Drag;
-  private hiddenAll = false;
   private context?: ChartContext;
   private requestUpdate?: () => void;
   private readonly paneView: IPrimitivePaneView;
@@ -90,6 +79,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     this.tools = Object.fromEntries(
       DRAWING_KINDS.map((kind) => [kind, kindOf(kind).tool(host)]),
     ) as Record<DrawingKind, Tool<Drawing>>;
+    this.set.onChange = () => this.announce();
     candles.attachPrimitive(this);
     container.addEventListener('mousedown', (event) => this.onMouseDown(event), true);
     window.addEventListener('mousemove', (event) => this.onMouseMove(event));
@@ -104,18 +94,16 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     const previous = this.context;
     this.context = next;
     if (previous?.assetClass !== next.assetClass || previous.symbol !== next.symbol) {
-      this.drawings = loadDrawings(next.assetClass, next.symbol);
-      this.hiddenAll = loadAllHidden(next.assetClass, next.symbol);
       for (const tool of Object.values(this.tools)) tool.reset?.();
-      this.selected = this.drag = undefined;
+      this.drag = undefined;
       this.pending = [];
-      this.changed(false);
+      this.set.open(next);
     }
     this.requestUpdate?.();
   }
 
   list(): readonly Drawing[] {
-    return this.drawings;
+    return this.set.list();
   }
 
   /** The chart replaced its price series (a theme with other price bars): follow it. */
@@ -130,66 +118,52 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
    * the log toggle, drawings shown on one scale only appear or go (a gone one is deselected).
    */
   refresh(): void {
-    this.changed(false);
+    this.set.refresh();
   }
 
   /** The selected drawing, when it is on screen. */
   current(): Drawing | undefined {
-    const drawing = this.drawings.find((item) => item.id === this.selected);
-    return drawing && this.isVisible(drawing) ? drawing : undefined;
+    return this.set.current();
   }
 
   get allHidden(): boolean {
-    return this.hiddenAll;
+    return this.set.allHidden;
   }
 
   /** Replace a drawing (same id), e.g. after its settings were edited. */
   update(next: Drawing): void {
-    const previous = this.drawings.find((drawing) => drawing.id === next.id);
-    if (!previous) return;
-    next = kindOf(next.kind).edited?.(next, () => this.middleTime()) ?? next;
-    if (JSON.stringify(previous.style) !== JSON.stringify(next.style)) {
-      saveLastStyle(next.kind, next.style);
-    }
-    this.drawings = this.drawings.map((drawing) => (drawing.id === next.id ? next : drawing));
-    this.changed();
+    this.set.update(next, () => this.middleTime());
   }
 
+  /** Select a drawing that is on screen, e.g. from the list: the tool goes back to select. */
   select(id: string): void {
-    const drawing = this.drawings.find((item) => item.id === id);
-    if (!drawing || !this.isVisible(drawing)) return;
+    const drawing = this.set.list().find((item) => item.id === id);
+    if (!drawing || !this.set.isVisible(drawing)) return;
     this.setTool('select');
-    this.selected = id;
-    this.changed(false);
+    this.set.select(id);
   }
 
   /** Delete one drawing, unless it is locked. */
   remove(id: string): void {
-    const drawing = this.drawings.find((item) => item.id === id);
-    if (!drawing || drawing.locked) return;
-    this.drawings = this.drawings.filter((item) => item.id !== id);
-    if (this.selected === id) this.selected = this.drag = undefined;
-    this.changed();
+    this.set.remove(id);
+    this.endDragIfGone();
   }
 
   /** How many drawings "delete all" would remove: every one that is not locked. */
   deletableCount(): number {
-    return this.drawings.filter((drawing) => !drawing.locked).length;
+    return this.set.deletableCount();
   }
 
   /** Delete every drawing on this symbol except the locked ones. */
   removeAll(): void {
-    this.drawings = this.drawings.filter((drawing) => drawing.locked);
-    if (!this.current()) this.selected = this.drag = undefined;
-    this.changed();
+    this.set.removeAll();
+    this.endDragIfGone();
   }
 
   /** "Hide all" on this symbol: hides its drawings without touching each one's own hidden setting. */
   setAllHidden(on: boolean): void {
-    this.hiddenAll = on;
-    if (this.context) saveAllHidden(this.context.assetClass, this.context.symbol, on);
-    if (on) this.selected = this.drag = undefined;
-    this.changed(false);
+    this.set.setAllHidden(on);
+    this.endDragIfGone();
   }
 
   setTool(tool: ToolName): void {
@@ -197,11 +171,11 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     this.pending = [];
     this.hover = undefined;
     if (tool !== 'select') {
-      this.selected = undefined;
-      if (this.hiddenAll) this.setAllHidden(false); // a new drawing must be seen
+      this.set.select(undefined);
+      if (this.set.allHidden) this.setAllHidden(false); // a new drawing must be seen
     }
     this.onToolChange?.(tool);
-    this.changed(false);
+    this.announce();
   }
 
   /** Short detail for lists: a horizontal line's price, a volume profile's dates. */
@@ -222,8 +196,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   /** Price labels on the axis, for the kinds that have one (horizontal lines). */
   priceAxisViews(): readonly ISeriesPrimitiveAxisView[] {
     const precision = this.context?.precision ?? 2;
-    return this.drawings.flatMap((drawing) => {
-      const price = this.isVisible(drawing) ? kindOf(drawing.kind).priceLabel?.(drawing) : undefined;
+    return this.set.list().flatMap((drawing) => {
+      const price = this.set.isVisible(drawing) ? kindOf(drawing.kind).priceLabel?.(drawing) : undefined;
       if (price === undefined) return [];
       const y = this.candles.priceToCoordinate(price);
       if (y === null) return [];
@@ -245,8 +219,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (!context) return [];
     const view = this.view();
     const kind = crosshairKind(context.timeframe);
-    return this.drawings.flatMap((drawing) => {
-      if (!this.isVisible(drawing)) return [];
+    return this.set.list().flatMap((drawing) => {
+      if (!this.set.isVisible(drawing)) return [];
       const times = kindOf(drawing.kind).timeLabels?.(drawing, context.step) ?? [];
       return times.flatMap((time) => {
         const x = view.x(time);
@@ -303,10 +277,6 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     return this.context?.step ?? NO_STEP;
   }
 
-  private isVisible(drawing: Drawing): boolean {
-    return !this.hiddenAll && !drawing.hidden && shownOnScale(drawing, this.isLog());
-  }
-
   /** The open time of the bar in the middle of the screen. */
   private middleTime(): number {
     const range = this.chart.timeScale().getVisibleLogicalRange();
@@ -346,7 +316,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 
   /** Index of the selected drawing's handle under the point, or -1. Locked: none. */
   private handleAt(at: Pixel): number {
-    const drawing = this.current();
+    const drawing = this.set.current();
     if (!drawing || drawing.locked) return -1;
     return this.tools[drawing.kind]
       .handles(drawing, this.view())
@@ -356,9 +326,9 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   /** The topmost visible drawing under the point. */
   private drawingAt(at: Pixel): Drawing | undefined {
     const view = this.view();
-    return this.drawings.findLast(
-      (drawing) => this.isVisible(drawing) && this.tools[drawing.kind].hit(drawing, view, at),
-    );
+    return this.set
+      .list()
+      .findLast((drawing) => this.set.isVisible(drawing) && this.tools[drawing.kind].hit(drawing, view, at));
   }
 
   // --- events ----------------------------------------------------------------
@@ -379,19 +349,15 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       this.pending.push(anchor);
       if (this.pending.length === this.tools[this.tool].clicks) {
         const created = this.tools[this.tool].create(crypto.randomUUID(), this.pending, this.step);
-        const drawing = withLastStyles(created);
-        this.drawings.push(drawing);
         this.setTool('select');
-        this.selected = drawing.id;
-        this.changed();
+        this.set.add(withLastStyles(created));
       }
       this.requestUpdate?.();
       return;
     }
 
     const handle = this.handleAt(at);
-    const hit = handle >= 0 ? this.current() : this.drawingAt(at);
-    this.selected = hit?.id; // empty space deselects
+    const hit = handle >= 0 ? this.set.current() : this.drawingAt(at);
     if (hit && !hit.locked) {
       if (handle >= 0) this.drag = { mode: 'handle', id: hit.id, handle };
       else {
@@ -405,7 +371,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       event.stopPropagation();
       event.preventDefault(); // no text selection while dragging
     }
-    this.changed(false);
+    this.set.select(hit?.id); // empty space deselects
   }
 
   private onMouseMove(event: MouseEvent): void {
@@ -415,7 +381,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (drag?.mode === 'handle') {
       const anchor = this.anchorAt(at);
       if (anchor) {
-        this.replace(drag.id, (drawing) =>
+        this.set.move(drag.id, (drawing) =>
           this.tools[drawing.kind].moveHandle(drawing, drag.handle, anchor, this.step),
         );
       }
@@ -431,7 +397,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
             ? null
             : (time: number): number => indexToTime(bars, step, timeToIndex(bars, step, time) + shift);
         const shiftPrice = priceShift(this.isLog() ? 'log' : 'linear', drag.price, point.price);
-        this.replace(drag.id, () => moveDrawing(drag.original, shiftTime, shiftPrice, step));
+        this.set.move(drag.id, () => moveDrawing(drag.original, shiftTime, shiftPrice, step));
       }
     } else {
       this.hover = this.inPane(at) ? (this.anchorAt(at) ?? undefined) : undefined;
@@ -442,7 +408,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private onMouseUp(): void {
     if (!this.drag) return;
     this.drag = undefined;
-    this.changed();
+    this.set.save();
   }
 
   private onKeyDown(event: KeyboardEvent): void {
@@ -453,24 +419,20 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (target.closest('input, select, textarea') && event.key !== 'Escape') return;
     if (event.key === 'Escape') {
       if (this.tool !== 'select') this.setTool('select'); // cancels a drawing in progress
-      else {
-        this.selected = undefined;
-        this.changed(false);
-      }
-    } else if ((event.key === 'Delete' || event.key === 'Backspace') && this.selected) {
-      this.remove(this.selected);
+      else this.set.select(undefined);
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      const selected = this.set.current();
+      if (selected) this.remove(selected.id);
     }
   }
 
-  private replace(id: string, change: (drawing: Drawing) => Drawing): void {
-    this.drawings = this.drawings.map((drawing) => (drawing.id === id ? change(drawing) : drawing));
-    this.onChange?.();
+  /** A drag ends when its drawing is no longer the selected one on screen (deleted, or hidden). */
+  private endDragIfGone(): void {
+    if (this.drag && this.set.current()?.id !== this.drag.id) this.drag = undefined;
   }
 
-  /** After any change: save (unless only the view changed), redraw, tell listeners. */
-  private changed(save = true): void {
-    if (save && this.context) saveDrawings(this.context.assetClass, this.context.symbol, this.drawings);
-    if (this.selected && !this.current()) this.selected = undefined;
+  /** The set or the tool changed: redraw, tell listeners. */
+  private announce(): void {
     this.requestUpdate?.();
     this.onChange?.();
   }
@@ -479,8 +441,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
 
   private render(context: CanvasRenderingContext2D): void {
     const view = this.view();
-    for (const drawing of this.drawings) {
-      if (this.isVisible(drawing)) this.tools[drawing.kind].draw(context, drawing, view);
+    for (const drawing of this.set.list()) {
+      if (this.set.isVisible(drawing)) this.tools[drawing.kind].draw(context, drawing, view);
     }
 
     // The drawing being placed follows the mouse.
@@ -495,7 +457,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       }
     }
 
-    const selected = this.current();
+    const selected = this.set.current();
     if (!selected) return;
     if (selected.locked) return; // no handles, and no lock mark (owner's choice)
     const handles = this.tools[selected.kind].handles(selected, view);

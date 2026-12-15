@@ -583,6 +583,7 @@ Today a drawing can be selected, adjusted by its handles and deleted; nothing el
   - Delete all asks in a dialog, Cancel focused.
   - Volume profile option "Dates on the time axis" (owner, 2026-12-10), off by default, saved as `dates: true`: labels the first and last bar on the time axis in the crosshair label's muted grey (owner: blue was too loud). No vertical lines.
   - Code: `frontend/src/drawings/trend.ts` (path, extension, scale link), `move.ts`, `style.ts`; `frontend/src/ui/drawing-bar.ts`, `drawing-dialog.ts`, `drawing-list.ts`, `icons.ts` (own simple line icons, not TradingView's), `controls.ts`.
+  - **The set of drawings, tested without a browser (2026-12-15):** `frontend/src/drawings/set.ts` (`DrawingSet`) holds the drawings of the symbol on screen, the selection and "hide all", and does every save; it has no DOM and no chart, and `set.test.ts` tests its rules (22 tests): a locked drawing is not deleted and does not move, "delete all" keeps the locked ones, a drawing that is hidden, under "hide all" or set to the other scale cannot be selected and loses its selection, a drag is saved only when it ends, a placed drawing is saved and selected. `layer.ts` keeps the tool, the mouse and keys, and the painting, and keeps its public methods, so `main.ts` and the UI did not change. The mouse stays untested on the owner's choice (the full move of press, move, release and key into a tested object was offered and not taken). No behaviour changed.
 
 ### F3. Symbol list panel, with per-symbol indicators
 
