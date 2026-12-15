@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
+from backend.api.frontend import BuiltFrontend
 from backend.api.routes import add_error_handlers, router
 from backend.core.registry import Registry
 from backend.core.settings import load_env
@@ -26,10 +27,20 @@ def workspace_path(config: Path) -> Path:
     return ROOT / (configured or "data/workspace.json")
 
 
-def create_app(registry: Registry, workspace: Path | None = None) -> FastAPI:
+def frontend_path() -> Path | None:
+    """`CHARTDESK_FRONTEND`, the built frontend to serve; relative to the repo root. Set in
+    the Docker image only: under `make dev` Vite serves the frontend."""
+    configured = os.environ.get("CHARTDESK_FRONTEND")
+    return ROOT / configured if configured else None
+
+
+def create_app(
+    registry: Registry, workspace: Path | None = None, frontend: Path | None = None
+) -> FastAPI:
     """Without a workspace path the workspace and user endpoints answer 503 and the
     frontend keeps its state in the browser (tests, demos). The user file is
-    `user.json` next to the workspace file."""
+    `user.json` next to the workspace file. With a frontend path the built frontend is
+    served at `/`."""
     app = FastAPI(title="chartdesk", docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.state.registry = registry
     app.state.workspace = WorkspaceStore(workspace) if workspace else None
@@ -40,8 +51,10 @@ def create_app(registry: Registry, workspace: Path | None = None) -> FastAPI:
     app.state.streams = StreamHub(app.state.bars)
     app.include_router(router)
     add_error_handlers(app)
+    if frontend:
+        app.mount("/", BuiltFrontend(directory=frontend, html=True))  # after /api, which wins
     return app
 
 
 load_env(ROOT / ".env")  # provider keys; .env is never committed
-app = create_app(Registry.from_config(CONFIG_PATH), workspace_path(CONFIG_PATH))
+app = create_app(Registry.from_config(CONFIG_PATH), workspace_path(CONFIG_PATH), frontend_path())

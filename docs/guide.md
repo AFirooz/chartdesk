@@ -14,6 +14,7 @@ Setup and licence are in the [README](../README.md).
 - [Price axis: auto, log and countdown](#price-axis-auto-log-and-countdown)
 - [Extended hours (stocks)](#extended-hours-stocks)
 - [Live updates](#live-updates)
+- [Running in Docker](#running-in-docker)
 - [How it is put together](#how-it-is-put-together)
 - [Provider setup](#provider-setup)
 - [Provider notes](#provider-notes)
@@ -326,6 +327,38 @@ runs.
 - A volume profile is computed when it is drawn and does not follow live trades.
   Drag an edge to refresh it.
 
+## Running in Docker
+
+One container runs the whole app in the background; the backend serves the built
+page. `make dev` stays the way to work on the code. Run every command from the
+repo root:
+
+| To | Run |
+| --- | --- |
+| Start it, or apply a changed `.env` | `docker compose up -d` |
+| Apply a changed `config.toml` | `docker compose restart` |
+| Update after the code changed (`git pull`) | `docker compose up -d --build` |
+| See what it says | `docker compose logs -f` |
+| Stop it until you start it again | `docker compose stop` |
+| Stop it and remove the container | `docker compose down` |
+
+- The app is at <http://127.0.0.1:24278>. To use another port, change `24278` in
+  `compose.yaml` and keep `127.0.0.1:` in front of it: without it, anyone on your
+  network could open the app.
+- It starts again after a reboot once Docker itself is running. With Docker
+  Desktop, turn on **Settings → General → Start Docker Desktop when you sign in**.
+- Your work stays in `data/` on your machine, the same files `make dev` uses, so
+  removing the container or the image loses nothing. Under Docker the workspace is
+  always `data/workspace.json`, whatever `[workspace]` in `config.toml` says.
+- `.env` is read when the container starts and is never copied into the image.
+  `docker inspect` and Docker Desktop can show its values.
+- Both can run at once, but a page shows what was changed in another page only
+  after a reload, and the last save of an item wins, as with two tabs.
+- On Linux, create `data/` yourself before the first start (`mkdir -p data`), or
+  Docker makes it as root. The app runs as user 1000; if `id -u` prints another
+  number, change `USER` in `Dockerfile` to yours.
+- The date in an exported file's name is the UTC date.
+
 ## How it is put together
 
 ```
@@ -351,8 +384,8 @@ fx     = "oanda"
 An asset class whose provider is not built or not set up is greyed out in the UI.
 Secrets go in `.env` (copy `.env.example`); `.env` is never committed.
 
-The backend listens on `127.0.0.1` only. It will hold broker credentials and has
-no login of its own, so do not expose it to a network.
+The app is reachable from this machine only (`127.0.0.1`, also in Docker). It holds
+provider keys and has no login of its own, so do not expose it to a network.
 
 ## Provider setup
 
@@ -378,7 +411,8 @@ No setup. `crypto = "coinbase"` is the default.
    ALPACA_API_KEY_ID=<your key ID>
    ALPACA_API_SECRET_KEY=<your secret>
    ```
-4. Keep `equity = "alpaca"` in `config.toml` and restart `make dev`.
+4. Keep `equity = "alpaca"` in `config.toml` and restart `make dev` (in Docker:
+   `docker compose up -d`).
 
 Paper and live account keys both work.
 
@@ -396,7 +430,8 @@ Paper and live account keys both work.
    Use `live` only with a live account's token. If the token can see several
    accounts, the first is used for the pair list and live prices;
    `OANDA_ACCOUNT_ID=<id>` picks another.
-4. Keep `fx = "oanda"` in `config.toml` and restart `make dev`.
+4. Keep `fx = "oanda"` in `config.toml` and restart `make dev` (in Docker:
+   `docker compose up -d`).
 
 The app only reads prices: every request to OANDA is a GET, and nothing is sent
 to the account.

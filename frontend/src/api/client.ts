@@ -136,7 +136,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     response = await fetch(`/api/${path}`, init);
   } catch (cause) {
     if (init.signal?.aborted) throw cause;
-    throw new ApiError('offline', 'The backend is not reachable. Is `make dev` running?');
+    throw new ApiError('offline', 'The backend is not reachable. Is the app still running?');
   }
   const body = await response.json().catch(() => null);
   if (!response.ok) {

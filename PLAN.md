@@ -57,7 +57,7 @@ Version 1 is one chart in a desktop browser with three indicators, three drawing
 
 - Order placement or anything that touches account balances or positions
 - A database or disk cache (use an in-memory cache until it is measurably slow)
-- User accounts, Docker, cloud hosting, mobile layout (Docker: asked for by the owner on 2026-12-15, to run the app on this machine only; see F16)
+- User accounts, cloud hosting, mobile layout (Docker was on this list until the owner asked for it on 2026-12-15, to run the app on this machine only; see F16)
 - Multi-chart layouts, alerts, a plugin system, a scripting language (F10's indicator scripts are TypeScript files in the repo, built with the app; that is not a scripting language in the app)
 - Aggregated crypto volume across exchanges (planned later; see Milestones)
 
@@ -89,7 +89,7 @@ Requests flow from the frontend through the API routes and services to the regis
 | Backend | Python 3.12+, FastAPI, httpx, pydantic, websockets |
 | Frontend | TypeScript (strict), Vite, Lightweight Charts v5, no UI framework |
 | Tooling | uv and ruff for Python, npm and vitest for the frontend, pytest for the backend |
-| Running | Local only. `make dev` starts the backend on port 8000 and Vite on 5173 with `/api` proxied to the backend. `make dev BACKEND_PORT=8010` moves the backend when 8000 is taken. `make test` runs both test suites. |
+| Running | Local only. `make dev` starts the backend on port 8000 and Vite on 5173 with `/api` proxied to the backend. `make dev BACKEND_PORT=8010` moves the backend when 8000 is taken. `make test` runs both test suites. `docker compose up -d` runs the built app in the background on port 24278 (F16). |
 
 **Repository structure**
 
@@ -108,6 +108,7 @@ backend/
     volume_profile.py  # FRVP math
   api/
     routes.py          # REST + WebSocket
+    frontend.py        # the built frontend, served in the Docker image only
   tests/
 frontend/
   src/
@@ -121,6 +122,7 @@ config.toml            # committed; no secrets
 .env.example           # committed; names only
 .env                   # never committed
 Makefile  README.md  LICENSE  NOTICE  PLAN.md
+Dockerfile  compose.yaml  .dockerignore   # run in the background (F16)
 ```
 
 **Configuration**
@@ -253,7 +255,7 @@ The frontend talks to the backend through four REST endpoints and one WebSocket,
 - **History end:** markets close, so an empty window does not mean history has ended. The bars service keeps looking further back and sets `has_more` to false after 7 empty days in a row.
 - **Stream lifetime:** one upstream subscription per symbol and timeframe, shared by all connected clients and closed when the last one leaves.
 - **Stream fallback:** if a stream fails, the WebSocket sends an error message and the frontend falls back to polling `/api/bars` every few seconds.
-- **Binding:** listen on `127.0.0.1` only. This app holds broker credentials and has no login of its own.
+- **Binding:** listen on `127.0.0.1` only (in Docker, publish on `127.0.0.1` only; F16). This app holds broker credentials and has no login of its own.
 
 ## Frontend
 
@@ -815,19 +817,14 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
 ### F16. Run in Docker, in the background (owner, 2026-12-15)
 
 - **Asked:** "create a docker image and container so that it's easy to run in the background and set it up."
-- **Not built yet.** It reverses "Docker" under "Not in version 1" and in ADR 0010 (`docs/adr/0010-read-only-local-only.md`), which lists Docker as out of scope. Amend ADR 0010 when this is built: Docker is a second way to run the app on this machine, not a way to host it.
-- **Proposed shape** (confirm with the owner before building):
-  - **One image, one container.** Two build stages: Node builds `frontend/dist`; a Python image installs from `uv.lock` with uv and runs uvicorn. No second web server.
-  - **The backend serves the built frontend.** Nothing does today: Vite serves it in `make dev`. A small change in `backend/main.py` serves `frontend/dist` when it exists, so `make dev` stays as it is.
-  - **In the background:** a `compose.yaml` with `restart: unless-stopped`. Start with `docker compose up -d`; it comes back after a reboot.
-  - **Still this machine only.** The port is published as `127.0.0.1:<port>:8000`, never on every address. Inside the container uvicorn has to listen on `0.0.0.0` (the container's own network), so the host-side publish is what keeps the app off the network; a test reads `compose.yaml` and fails if the publish is not on `127.0.0.1`.
-  - **Secrets stay out of the image.** `.env` is handed in when the container starts (`env_file`), never copied in. A `.dockerignore` keeps `.env`, `data/`, `node_modules/`, `.venv/` and the screenshots out of the build.
-  - **The owner's work stays on the host.** `data/` is mounted as a directory (`./data:/app/data`), not file by file: the workspace is saved by writing a new file and renaming it, and its `.bak` sits beside it. `config.toml` is mounted read-only. Rebuilding the image loses nothing.
-  - **Setup** in `README.md` and `docs/guide.md`, beside `make dev`: copy `.env.example` to `.env`, fill it in, `docker compose up -d`, open `http://127.0.0.1:<port>`.
-- **Open for the owner:**
-  - The port on the host (8000 is taken on the owner's machine; `make dev` runs with 8010).
-  - Built on this machine only, or also published as an image (for example on GitHub's registry) so others can run it without building.
-  - `make dev` stays the way to develop, and Docker is for running (proposed).
+- **Owner's answers (2026-12-15):** a port unlikely to clash with others; the image stays on this machine for now; `make dev` stays the way to develop.
+- **As built (2026-12-15):** ADR 0010 is amended. Commands and notes are in `docs/guide.md` under "Running in Docker".
+  - `Dockerfile`, two stages: Node builds `frontend/dist`; a Python image installs from `uv.lock` and runs uvicorn as user 1000, with no access log (an open page asks for prices every few seconds). No second web server. `backend/tests` goes in too, because the demo provider lives there.
+  - The backend serves the built frontend (`backend/api/frontend.py`) only when `CHARTDESK_FRONTEND` names it, which the image sets. Not simply when `frontend/dist` exists, as first proposed: an old build in the working folder would then be served beside `make dev`, showing an outdated app over the real saved work. Files are sent with `Cache-Control: no-cache`, so a rebuilt image never shows the old page.
+  - `compose.yaml`: `127.0.0.1:24278` (CHART on a phone keypad), `restart: unless-stopped`, `.env` handed in at start and optional, `data/` mounted as a folder (saving writes a new file and renames it), `config.toml` read-only. `CHARTDESK_WORKSPACE` is fixed to `data/workspace.json`, because a path outside the mounted folder would be lost with the container.
+  - `.dockerignore` shuts everything out and lets in only what the image needs.
+  - `backend/tests/test_docker.py` checks the served page, the `127.0.0.1` publish and the `.dockerignore` list.
+- **Not now:** publishing the image (for example on GitHub's registry) so others can run it without building.
 
 ### Later, not planned yet
 

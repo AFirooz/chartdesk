@@ -32,6 +32,21 @@ Open <http://127.0.0.1:5173>. BTC/USD loads from Coinbase; no keys needed.
 - No network? Set `crypto = "fake"` in `config.toml` for made-up prices.
 - `make test` runs the tests; `make lint` runs the linters.
 
+## Run it in the background
+
+With [Docker](https://docs.docker.com/get-docker/) instead of uv and Node, from the
+`chartdesk` folder:
+
+```sh
+mkdir -p data
+docker compose up -d
+```
+
+Open <http://127.0.0.1:24278>. It keeps running after you close the terminal and
+starts again with Docker. It uses the same `.env`, `config.toml` and saved work
+as `make dev`. Stopping, updating and the rest are in the
+[guide](docs/guide.md#running-in-docker).
+
 ## Stocks and FX
 
 Copy `.env.example` to `.env` and add the keys for the providers you use:
@@ -45,8 +60,8 @@ Copy `.env.example` to `.env` and add the keys for the providers you use:
 Step-by-step setup and each provider's limits are in the
 [guide](docs/guide.md#provider-setup). `.env` is never committed.
 
-The backend listens on `127.0.0.1` only and has no login, so do not expose it to
-a network.
+The app is reachable from this machine only (`127.0.0.1`) and has no login, so do
+not expose it to a network.
 
 ## How it works
 
