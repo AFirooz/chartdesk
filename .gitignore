@@ -21,6 +21,8 @@ __pycache__/
 # Frontend
 node_modules/
 frontend/dist/
+# Vitest's run reports (generated)
+frontend/.vitest/
 
 # Browser-test screenshots; they can show real prices
 .playwright-mcp/
