@@ -48,6 +48,22 @@ Step-by-step setup and each provider's limits are in the
 The backend listens on `127.0.0.1` only and has no login, so do not expose it to
 a network.
 
+## How it works
+
+The frontend runs in the browser and talks only to the backend on your machine.
+The backend gets the prices from the providers and keeps your saved work. Arrows
+point from the part that asks or sends to the part that answers or receives;
+green boxes are the parts the rest rely on. Only the main paths are drawn.
+
+**The frontend.** Everything on screen: the chart, indicators, drawings and panels.
+
+![The frontend files: main.ts wires the toolbar, indicators, chart and drawings; they save through storage.ts and reach the backend through api/client.ts](docs/architecture-frontend.svg)
+
+**The backend.** Below the dashed line, each provider has its own file; nothing
+above the line knows which one it is talking to.
+
+![The backend files: routes.py calls the streams, volume profile, quotes and workspace services; bars.py reaches the providers through one protocol](docs/architecture-backend.svg)
+
 ## Documentation
 
 The [guide](docs/guide.md) explains every feature: the symbol list, indicators,

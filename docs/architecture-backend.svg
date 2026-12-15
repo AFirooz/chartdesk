@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 566" width="1000" height="566" role="img">
+<title>The files of the backend, from the API down to the data providers</title>
+<style>
+svg { --bg:#f3f5f8; --surface:#ffffff; --ink:#17202b; --muted:#586473; --line:#d3dae2; --up:#17857a; --up-tint:#e2f3f0; --tint:#e9eef3;
+  --sans: system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; color: var(--ink); }
+@media (prefers-color-scheme: dark) { svg { --bg:#14171f; --surface:#1b1f2a; --ink:#e2e6ed; --muted:#98a3b2; --line:#343a49; --up:#45c2b1; --up-tint:#173330; --tint:#232836; } }
+.bg { fill: var(--bg); }
+.frame { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.group { fill: none; stroke: var(--muted); stroke-dasharray: 4 4; }
+.box { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
+.seambox { stroke: var(--up); stroke-width: 2.5; fill: var(--up-tint); }
+.ext { fill: var(--tint); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.nm { font: 600 12.5px var(--mono); fill: var(--ink); }
+.ds { font: 11.5px var(--sans); fill: var(--muted); }
+.ds.ink { fill: var(--ink); }
+.lb { font: 10.5px var(--mono); fill: var(--muted); white-space: pre; }
+.cap { font: 11px var(--mono); letter-spacing: 0.09em; fill: var(--muted); }
+.wire { font: 600 13px var(--sans); fill: var(--ink); }
+.ar { fill: none; stroke: var(--ink); stroke-width: 1.3; }
+.head { fill: var(--ink); }
+.seam { stroke: var(--up); stroke-width: 2; stroke-dasharray: 7 5; }
+.seamt { font: 700 12.5px var(--sans); fill: var(--up); }
+</style>
+<rect class="bg" width="1000" height="566" rx="6"/>
+<defs><marker id="ah-l3k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="head"/></marker></defs>
+<path class="ar" d="M100 10V100" marker-end="url(#ah-l3k)"/>
+<text class="wire" x="124" y="40" text-anchor="start">HTTP and one WebSocket, on 127.0.0.1 only</text>
+<text class="lb" x="124" y="60" text-anchor="start">/api/bars    /api/stream (WebSocket)    /api/volume-profile    /api/quotes</text>
+<text class="lb" x="124" y="76" text-anchor="start">/api/instruments    /api/asset-classes    /api/workspace    /api/user</text>
+<rect class="frame" x="20" y="100" width="960" height="456" rx="4"/>
+<text class="cap" x="36" y="124" text-anchor="start">BACKEND · backend/</text>
+<rect class="box" x="40" y="138" width="920" height="50" rx="3"/>
+<text class="nm" x="50" y="157">api/routes.py</text>
+<text class="ds" x="50" y="174">thin: checks the request, calls one service, turns provider errors into error codes</text>
+<rect class="box" x="40" y="220" width="196" height="74" rx="3"/>
+<text class="nm" x="50" y="239">streams.py</text>
+<text class="ds" x="50" y="256">one provider feed per bar</text>
+<text class="ds" x="50" y="271">series, shared by every open</text>
+<text class="ds" x="50" y="286">tab</text>
+<rect class="box" x="252" y="220" width="196" height="74" rx="3"/>
+<text class="nm" x="262" y="239">volume_profile.py</text>
+<text class="ds" x="262" y="256">picks the finest bars that</text>
+<text class="ds" x="262" y="271">fit the range, then the maths</text>
+<rect class="box" x="464" y="220" width="196" height="74" rx="3"/>
+<text class="nm" x="474" y="239">quotes.py</text>
+<text class="ds" x="474" y="256">last price and change, from</text>
+<text class="ds" x="474" y="271">the two newest daily bars</text>
+<rect class="box" x="700" y="220" width="260" height="74" rx="3"/>
+<text class="nm" x="710" y="239">workspace.py</text>
+<text class="ds" x="710" y="256">the owner's saved work: atomic writes,</text>
+<text class="ds" x="710" y="271">the previous file kept as .bak</text>
+<path class="ar" d="M138 188V220" marker-end="url(#ah-l3k)"/>
+<path class="ar" d="M350 188V220" marker-end="url(#ah-l3k)"/>
+<path class="ar" d="M562 188V220" marker-end="url(#ah-l3k)"/>
+<path class="ar" d="M830 188V220" marker-end="url(#ah-l3k)"/>
+<text class="cap" x="40" y="209" text-anchor="start">SERVICES/</text>
+<path class="ar" d="M680 188V354H660" marker-end="url(#ah-l3k)"/>
+<text class="lb" x="688" y="312" text-anchor="start">bars, search</text>
+<rect class="box" x="40" y="324" width="620" height="60" rx="3"/>
+<text class="nm" x="50" y="343">bars.py</text>
+<text class="ds" x="50" y="360">with session.py: instrument lookup · paging · the cache of settled bars · built timeframes · regular-</text>
+<text class="ds" x="50" y="375">hours bars</text>
+<rect class="ext" x="700" y="324" width="260" height="60" rx="3"/>
+<text class="nm" x="710" y="343">data/*.json</text>
+<text class="ds" x="710" y="360">workspace.json and user.json, on disk,</text>
+<text class="ds" x="710" y="375">git-ignored</text>
+<path class="ar" d="M138 294V324" marker-end="url(#ah-l3k)"/>
+<path class="ar" d="M350 294V324" marker-end="url(#ah-l3k)"/>
+<path class="ar" d="M562 294V324" marker-end="url(#ah-l3k)"/>
+<text class="lb" x="146" y="314" text-anchor="start">all three get their bars here</text>
+<path class="ar" d="M830 294V324" marker-end="url(#ah-l3k)"/>
+<rect class="box seambox" x="40" y="414" width="300" height="52" rx="3"/>
+<text class="nm" x="50" y="433">core/provider.py</text>
+<text class="ds ink" x="50" y="450">the DataProvider protocol</text>
+<rect class="box" x="360" y="414" width="300" height="52" rx="3"/>
+<text class="nm" x="370" y="433">core/registry.py</text>
+<text class="ds" x="370" y="450">asset class → provider, read from config.toml</text>
+<path class="ar" d="M190 384V414" marker-end="url(#ah-l3k)"/>
+<text class="lb" x="198" y="404" text-anchor="start">calls the protocol</text>
+<path class="ar" d="M510 384V414" marker-end="url(#ah-l3k)"/>
+<text class="lb" x="518" y="404" text-anchor="start">asks which provider</text>
+<text class="seamt" x="700" y="432" text-anchor="start">Seam</text>
+<text class="ds" x="700" y="449" text-anchor="start">Nothing above the dashed line knows</text>
+<text class="ds" x="700" y="464" text-anchor="start">which provider it is talking to.</text>
+<line class="seam" x1="40" y1="479" x2="960" y2="479"/>
+<rect class="box" x="40" y="492" width="146" height="44" rx="3"/>
+<text class="nm" x="50" y="511">fake_provider.py</text>
+<text class="ds" x="50" y="528">tests and demo</text>
+<rect class="box" x="198" y="492" width="146" height="44" rx="3"/>
+<text class="nm" x="208" y="511">coinbase.py</text>
+<text class="ds" x="208" y="528">crypto</text>
+<rect class="box" x="356" y="492" width="146" height="44" rx="3"/>
+<text class="nm" x="366" y="511">alpaca.py</text>
+<text class="ds" x="366" y="528">stocks</text>
+<rect class="box" x="514" y="492" width="146" height="44" rx="3"/>
+<text class="nm" x="524" y="511">oanda.py</text>
+<text class="ds" x="524" y="528">FX</text>
+<rect class="ext" x="700" y="492" width="260" height="44" rx="3"/>
+<text class="nm" x="710" y="511">Coinbase · Alpaca · OANDA</text>
+<text class="ds" x="710" y="528">over the internet; keys from .env</text>
+<path class="ar" d="M660 514H700" marker-end="url(#ah-l3k)"/>
+</svg>

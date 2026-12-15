@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 494" width="1000" height="494" role="img">
+<title>The files of the browser side and what passes between them</title>
+<style>
+svg { --bg:#f3f5f8; --surface:#ffffff; --ink:#17202b; --muted:#586473; --line:#d3dae2; --up:#17857a; --up-tint:#e2f3f0; --tint:#e9eef3;
+  --sans: system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; color: var(--ink); }
+@media (prefers-color-scheme: dark) { svg { --bg:#14171f; --surface:#1b1f2a; --ink:#e2e6ed; --muted:#98a3b2; --line:#343a49; --up:#45c2b1; --up-tint:#173330; --tint:#232836; } }
+.bg { fill: var(--bg); }
+.frame { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.group { fill: none; stroke: var(--muted); stroke-dasharray: 4 4; }
+.box { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
+.seambox { stroke: var(--up); stroke-width: 2.5; fill: var(--up-tint); }
+.ext { fill: var(--tint); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.nm { font: 600 12.5px var(--mono); fill: var(--ink); }
+.ds { font: 11.5px var(--sans); fill: var(--muted); }
+.ds.ink { fill: var(--ink); }
+.lb { font: 10.5px var(--mono); fill: var(--muted); white-space: pre; }
+.cap { font: 11px var(--mono); letter-spacing: 0.09em; fill: var(--muted); }
+.wire { font: 600 13px var(--sans); fill: var(--ink); }
+.ar { fill: none; stroke: var(--ink); stroke-width: 1.3; }
+.head { fill: var(--ink); }
+.seam { stroke: var(--up); stroke-width: 2; stroke-dasharray: 7 5; }
+.seamt { font: 700 12.5px var(--sans); fill: var(--up); }
+</style>
+<rect class="bg" width="1000" height="494" rx="6"/>
+<defs><marker id="ah-l3n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="head"/></marker></defs>
+<rect class="frame" x="20" y="20" width="960" height="454" rx="4"/>
+<text class="cap" x="36" y="44" text-anchor="start">BROWSER · frontend/src</text>
+<rect class="box" x="40" y="58" width="540" height="72" rx="3"/>
+<text class="nm" x="50" y="77">main.ts</text>
+<text class="ds" x="50" y="94">wires the parts · a click makes an opening; the chart loads it; the view takes it up</text>
+<text class="ds" x="50" y="109">once its bars are on screen</text>
+<rect class="box seambox" x="620" y="58" width="340" height="72" rx="3"/>
+<text class="nm" x="630" y="77">view.ts</text>
+<text class="ds ink" x="630" y="94">the view: its saved form and checks, and one path from</text>
+<text class="ds ink" x="630" y="109">a symbol to its bars</text>
+<path class="ar" d="M580 94H620" marker-end="url(#ah-l3n)"/>
+<rect class="box" x="40" y="190" width="170" height="150" rx="3"/>
+<text class="nm" x="50" y="209">ui/</text>
+<text class="ds" x="50" y="226">toolbar, symbol list</text>
+<text class="ds" x="50" y="241">panel, legend, dialogs</text>
+<path class="ar" d="M125 130V190" marker-end="url(#ah-l3n)"/>
+<rect class="box" x="250" y="190" width="180" height="150" rx="3"/>
+<text class="nm" x="260" y="209">indicators/</text>
+<text class="ds" x="260" y="226">121 indicator scripts,</text>
+<text class="ds" x="260" y="241">computed from the bars;</text>
+<text class="ds" x="260" y="256">lines and panes. Gets a</text>
+<text class="ds" x="260" y="271">symbol and its bars</text>
+<text class="ds" x="260" y="286">together.</text>
+<rect class="group" x="490" y="172" width="220" height="176" rx="4"/>
+<text class="lb" x="498" y="187" text-anchor="start">chart/</text>
+<rect class="box seambox" x="500" y="194" width="200" height="86" rx="3"/>
+<text class="nm" x="510" y="213">shown-bars.ts</text>
+<text class="ds ink" x="510" y="230">which bars are on screen:</text>
+<text class="ds ink" x="510" y="245">loads, older pages, live</text>
+<text class="ds ink" x="510" y="260">updates, kept bars</text>
+<rect class="box" x="500" y="288" width="200" height="52" rx="3"/>
+<text class="nm" x="510" y="307">chart.ts</text>
+<text class="ds" x="510" y="324">only draws</text>
+<rect class="group" x="770" y="172" width="190" height="176" rx="4"/>
+<text class="lb" x="778" y="187" text-anchor="start">drawings/</text>
+<rect class="box seambox" x="780" y="194" width="170" height="86" rx="3"/>
+<text class="nm" x="790" y="213">set.ts</text>
+<text class="ds ink" x="790" y="230">the drawings, the</text>
+<text class="ds ink" x="790" y="245">selection, hide all,</text>
+<text class="ds ink" x="790" y="260">every save</text>
+<rect class="box" x="780" y="288" width="170" height="52" rx="3"/>
+<text class="nm" x="790" y="307">layer.ts</text>
+<text class="ds" x="790" y="324">mouse, keys, painting</text>
+<path class="ar" d="M560 130V172" marker-end="url(#ah-l3n)"/>
+<text class="lb" x="568" y="156" text-anchor="start">open this chart</text>
+<path class="ar" d="M490 236H430" marker-end="url(#ah-l3n)"/>
+<text class="lb" x="460" y="222" text-anchor="middle">symbol</text>
+<text class="lb" x="460" y="258" text-anchor="middle">+ bars</text>
+<path class="ar" d="M710 236H770" marker-end="url(#ah-l3n)"/>
+<text class="lb" x="740" y="222" text-anchor="middle">symbol</text>
+<text class="lb" x="740" y="258" text-anchor="middle">+ bars</text>
+<rect class="box seambox" x="40" y="402" width="330" height="56" rx="3"/>
+<text class="nm" x="50" y="421">storage.ts</text>
+<text class="ds ink" x="50" y="438">saved work: one request per pause, retry after 5 s,</text>
+<text class="ds ink" x="50" y="453">an unread file is never written</text>
+<rect class="box seambox" x="410" y="402" width="550" height="56" rx="3"/>
+<text class="nm" x="420" y="421">api/client.ts</text>
+<text class="ds ink" x="420" y="438">the only file that calls fetch or opens a WebSocket</text>
+<path class="ar" d="M125 340V402" marker-end="url(#ah-l3n)"/>
+<text class="lb" x="132" y="388" text-anchor="start">load · save</text>
+<path class="ar" d="M290 340V402" marker-end="url(#ah-l3n)"/>
+<path class="ar" d="M800 348V360H350V402" marker-end="url(#ah-l3n)"/>
+<text class="lb" x="420" y="375" text-anchor="middle">load · save</text>
+<path class="ar" d="M600 348V402" marker-end="url(#ah-l3n)"/>
+<text class="lb" x="607" y="388" text-anchor="start">bars · live stream</text>
+<path class="ar" d="M900 348V402" marker-end="url(#ah-l3n)"/>
+<text class="lb" x="892" y="388" text-anchor="end">volume for a profile</text>
+<path class="ar" d="M370 430H410" marker-end="url(#ah-l3n)"/>
+</svg>
