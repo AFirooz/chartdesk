@@ -13,9 +13,9 @@ from backend.tests.fake_provider import FakeProvider
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def client(frontend: Path | None) -> TestClient:
+def client(frontend: Path | None = None, hosts: list[str] | None = None) -> TestClient:
     registry = Registry({a: FakeProvider() for a in AssetClass})
-    return TestClient(create_app(registry, frontend=frontend))
+    return TestClient(create_app(registry, frontend=frontend, hosts=hosts))
 
 
 def test_serves_the_built_frontend_beside_the_api(tmp_path):
@@ -34,7 +34,19 @@ def test_serves_the_built_frontend_beside_the_api(tmp_path):
 
 
 def test_serves_no_frontend_unless_asked_to():
-    assert client(None).get("/").status_code == 404
+    assert client().get("/").status_code == 404
+
+
+def test_answers_only_to_its_own_names():
+    app = client(hosts=["chartdesk.localhost", "tradingview.localhost"])
+
+    def status(host: str) -> int:
+        return app.get("/api/health", headers={"Host": host}).status_code
+
+    assert status("chartdesk.localhost") == 200
+    assert status("tradingview.localhost:24278") == 200  # the port does not matter
+    assert status("other.localhost") == 400
+    assert status("127.0.0.1") == 400
 
 
 def test_the_port_is_published_on_this_machine_only():

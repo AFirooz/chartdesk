@@ -42,7 +42,7 @@ mkdir -p data
 docker compose up -d
 ```
 
-Open <http://127.0.0.1:24278>. It keeps running after you close the terminal and
+Open <http://chartdesk.localhost>. It keeps running after you close the terminal and
 starts again with Docker. It uses the same `.env`, `config.toml` and saved work
 as `make dev`. Stopping, updating and the rest are in the
 [guide](docs/guide.md#running-in-docker).

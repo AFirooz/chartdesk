@@ -89,7 +89,7 @@ Requests flow from the frontend through the API routes and services to the regis
 | Backend | Python 3.12+, FastAPI, httpx, pydantic, websockets |
 | Frontend | TypeScript (strict), Vite, Lightweight Charts v5, no UI framework |
 | Tooling | uv and ruff for Python, npm and vitest for the frontend, pytest for the backend |
-| Running | Local only. `make dev` starts the backend on port 8000 and Vite on 5173 with `/api` proxied to the backend. `make dev BACKEND_PORT=8010` moves the backend when 8000 is taken. `make test` runs both test suites. `docker compose up -d` runs the built app in the background on port 24278 (F16). |
+| Running | Local only. `make dev` starts the backend on port 8000 and Vite on 5173 with `/api` proxied to the backend. `make dev BACKEND_PORT=8010` moves the backend when 8000 is taken. `make test` runs both test suites. `docker compose up -d` runs the built app in the background at `http://chartdesk.localhost` (F16). |
 
 **Repository structure**
 
@@ -821,7 +821,7 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
 - **As built (2026-12-15):** ADR 0010 is amended. Commands and notes are in `docs/guide.md` under "Running in Docker".
   - `Dockerfile`, two stages: Node builds `frontend/dist`; a Python image installs from `uv.lock` and runs uvicorn as user 1000, with no access log (an open page asks for prices every few seconds). No second web server. `backend/tests` goes in too, because the demo provider lives there.
   - The backend serves the built frontend (`backend/api/frontend.py`) only when `CHARTDESK_FRONTEND` names it, which the image sets. Not simply when `frontend/dist` exists, as first proposed: an old build in the working folder would then be served beside `make dev`, showing an outdated app over the real saved work. Files are sent with `Cache-Control: no-cache`, so a rebuilt image never shows the old page.
-  - `compose.yaml`: `127.0.0.1:24278` (CHART on a phone keypad), `restart: unless-stopped`, `.env` handed in at start and optional, `data/` mounted as a folder (saving writes a new file and renames it), `config.toml` read-only. `CHARTDESK_WORKSPACE` is fixed to `data/workspace.json`, because a path outside the mounted folder would be lost with the container.
+  - `compose.yaml`: `127.0.0.1:80`, so the address is `http://chartdesk.localhost` with no port to remember (owner, 2026-12-15; it was 24278 for a few hours). Names under `.localhost` always lead to this machine, so the app is told which ones to answer to: `CHARTDESK_HOSTS`, `chartdesk.localhost` and `tradingview.localhost` (owner, 2026-12-15); any other name gets a 400. `make dev` sets no list. A random port, or a retry when the port is taken, was asked about and left out: the address would change. Also: `restart: unless-stopped`, `.env` handed in at start and optional, `data/` mounted as a folder (saving writes a new file and renames it), `config.toml` read-only. `CHARTDESK_WORKSPACE` is fixed to `data/workspace.json`, because a path outside the mounted folder would be lost with the container.
   - `.dockerignore` shuts everything out and lets in only what the image needs.
   - `backend/tests/test_docker.py` checks the served page, the `127.0.0.1` publish and the `.dockerignore` list.
 - **Not now:** publishing the image (for example on GitHub's registry) so others can run it without building.

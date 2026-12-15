@@ -1,4 +1,4 @@
-# Runs the app in the background: `docker compose up -d`, then http://127.0.0.1:24278
+# Runs the app in the background: `docker compose up -d`, then http://chartdesk.localhost
 name: chartdesk
 
 services:
@@ -7,12 +7,16 @@ services:
     restart: unless-stopped # also after a reboot, once Docker itself is running
     ports:
       # Keep 127.0.0.1: the app holds your provider keys and has no login, so it must not
-      # be reachable from the network. 24278 spells CHART on a phone keypad.
-      - "127.0.0.1:24278:8000"
+      # be reachable from the network. Port 80 is the one a browser uses when the address
+      # names none; if something else needs it, put another number here.
+      - "127.0.0.1:80:8000"
     env_file:
       - path: .env
         required: false # Coinbase needs no keys
     environment:
+      # The only names the app answers to. Every name under .localhost leads to this
+      # machine, so without this list any of them would open it.
+      CHARTDESK_HOSTS: chartdesk.localhost,tradingview.localhost
       # Always inside the mounted folder; a path inside the container would be lost with it.
       CHARTDESK_WORKSPACE: data/workspace.json
     volumes:
