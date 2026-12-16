@@ -3,7 +3,7 @@
 A personal charting app for crypto, stocks and FX, running on your own machine
 with your own data accounts.
 
-![BTC/USD daily chart in demo mode, with made-up prices](docs/screenshot.png)
+![BTC/USD daily chart with two moving averages, a volume pane, a volume profile and the symbol list, in demo mode](docs/screenshot.png)
 
 ## Features
 
@@ -15,6 +15,18 @@ with your own data accounts.
 - Your work is saved in one file you can back up
 
 Data comes from Coinbase (crypto, no keys needed), Alpaca (stocks) and OANDA (FX).
+
+Stocks with indicator panes and notes, drawings on an FX chart, and the indicator
+list, in the Dark and Mono themes:
+
+| Dark | Mono |
+| --- | --- |
+| ![NVDA daily chart with Bollinger Bands, RSI and MACD panes, and a note](docs/screenshot-stocks.png) | ![The same NVDA chart in the Mono theme](docs/screenshot-stocks-mono.png) |
+| ![EUR/USD 4h chart with a trend line, a box and a horizontal line](docs/screenshot-drawings.png) | ![The same EUR/USD chart in the Mono theme](docs/screenshot-drawings-mono.png) |
+| ![ETH/USD daily chart with an Ichimoku cloud and the indicator list open](docs/screenshot-indicators.png) | ![The BTC/USD chart from the top of this page in the Mono theme](docs/screenshot-mono.png) |
+
+The screenshots are in demo mode: the prices are made up, because the providers do
+not allow publishing theirs.
 
 ## Quick start
 
@@ -29,7 +41,7 @@ make dev
 Open <http://127.0.0.1:5173>. BTC/USD loads from Coinbase; no keys needed.
 
 - Port 8000 in use? Run `make dev BACKEND_PORT=8010`.
-- No network? Set `crypto = "fake"` in `config.toml` for made-up prices.
+- No network? Set `crypto = "fake"` in `config.toml` for made-up prices (`equity` and `fx` too).
 - `make test` runs the tests; `make lint` runs the linters.
 
 ## Run it in the background

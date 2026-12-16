@@ -24,7 +24,7 @@ describe('restore', () => {
     const saved = {
       id: 'abc',
       type: 'smma',
-      inputs: { length: 200, source: 'low' },
+      inputs: { length: 30, source: 'low' },
       lines: { smma: { color: '#00ff00', width: 3, style: 'dashed' } },
       visible: false,
     };

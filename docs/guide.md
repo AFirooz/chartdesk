@@ -143,7 +143,7 @@ Switching theme does not change them.
   their own bar: no displacement, no lagging line.
 - Recursive averages (EMA, SMMA, Supertrend and others) need history before the
   visible bars to settle; the chart loads extra bars for them (7 lengths for
-  SMMA, 1,400 for SMMA 200). On a symbol with less history than that, early
+  SMMA, 700 for SMMA 100). On a symbol with less history than that, early
   values differ from a chart that has more. The library seeds EMA and RMA with
   the first value, so their first bars can differ slightly from TradingView's.
 - Supertrend, Parabolic SAR, volatility stop and Gann HiLo draw a green line in
@@ -267,7 +267,7 @@ Switching theme never recolours what is already on the chart: drawings keep the
 colour they were made with (or that you gave them), and indicator lines, the
 Ichimoku cloud and the volume profile have the same colours in both themes.
 
-![Mono theme, demo mode with made-up prices](theme-mono.png)
+![The Mono theme, in demo mode with made-up prices](screenshot-mono.png)
 
 ## Price axis: auto, log and countdown
 

@@ -1,11 +1,14 @@
 """A provider with made-up, deterministic prices and no network.
 
-Used by the API tests, and as the offline demo mode: set `crypto = "fake"` in config.toml.
+Used by the API tests, and as the offline demo mode: set an asset class to "fake" in
+config.toml. Each symbol starts from a round price near its real one and then moves as a
+made-up random walk, so a chart looks like a market. No bar comes from a provider (ADR 0011).
 """
 
 import asyncio
 import math
 import time
+import zlib
 from collections.abc import AsyncIterator
 
 from backend.core.models import AssetClass, Bar, Instrument, Timeframe
@@ -39,6 +42,14 @@ INSTRUMENTS = [
         session="exchange",
     ),
     Instrument(
+        symbol="NVDA",
+        asset_class=AssetClass.EQUITY,
+        name="Fake NVIDIA Corporation",
+        price_precision=2,
+        volume_kind="real",
+        session="exchange",
+    ),
+    Instrument(
         symbol="SPY",
         asset_class=AssetClass.EQUITY,
         name="Fake S&P 500 ETF",
@@ -63,39 +74,81 @@ INSTRUMENTS = [
         session="24x5",
     ),
 ]
-BASE_PRICE = {
-    "BTC/USD": 40000,
-    "ETH/USD": 2500,
-    "AAPL": 180,
-    "SPY": 450,
-    "EUR/USD": 1.08,
-    "USD/JPY": 150,
+LEVEL_DAY = 1796083200  # 2026-12-01 00:00 UTC: the day each symbol is at its round price
+# Per symbol: the round price, how far a day typically moves it, and the volume per minute.
+MARKETS = {
+    "BTC/USD": (45_000, 0.025, 7),
+    "ETH/USD": (1_400, 0.035, 90),
+    "AAPL": (180, 0.015, 40_000),
+    "NVDA": (120, 0.028, 150_000),
+    "SPY": (450, 0.009, 50_000),
+    "EUR/USD": (1.08, 0.004, 40),
+    "USD/JPY": (150, 0.005, 40),
 }
+WAVES = [30 * 4**k for k in range(12)]  # lengths in seconds, from 30 seconds to about 4 years
+
+
+def _unit(seed: int, n: int) -> float:
+    """The same made-up value between -1 and 1 for the same pair, every run."""
+    x = (seed ^ (n * 0x9E3779B1)) & 0xFFFFFFFF
+    x = ((x ^ (x >> 16)) * 0x7FEB352D) & 0xFFFFFFFF
+    x = ((x ^ (x >> 15)) * 0x846CA68B) & 0xFFFFFFFF
+    return (x ^ (x >> 16)) / 0x7FFFFFFF - 1
+
+
+def _walk(symbol: str, t: float) -> float:
+    """A path that wanders like a random walk at every scale and moves about 1 a day:
+    straight lines between made-up points, one set of points per wave length."""
+    seed = zlib.crc32(symbol.encode())
+    total = 0.0
+    for k, length in enumerate(WAVES):
+        n, part = divmod(t / length, 1)
+        a, b = _unit(seed + k, int(n)), _unit(seed + k, int(n) + 1)
+        total += math.sqrt(length / 86400) * (a + (b - a) * part)
+    return total
+
+
+ALWAYS_OPEN = {i.symbol for i in INSTRUMENTS if i.session == "24x7"}
+
+
+def _clock(symbol: str, t: float) -> float:
+    """The time the walk runs on. Stocks and FX stand still on Saturday and Sunday (UTC),
+    so Monday opens where Friday closed."""
+    if symbol in ALWAYS_OPEN:
+        return t
+    weeks, day = divmod(t / 86400 + 3, 7)  # whole weeks, and days since Monday
+    return (weeks * 5 + min(day, 5)) * 86400
+
+
+WALK_AT_LEVEL_DAY = {symbol: _walk(symbol, _clock(symbol, LEVEL_DAY)) for symbol in MARKETS}
 
 
 def _price(symbol: str, t: float) -> float:
-    """A smooth made-up price path: slow drift plus a few waves."""
-    days = (t - HISTORY_START) / 86400
-    waves = (
-        0.30 * math.sin(days / 97)
-        + 0.12 * math.sin(days / 13 + 1)
-        + 0.04 * math.sin(days * 1.7 + 2)
-        + 0.01 * math.sin(days * 31 + 3)
-        + 0.003 * math.sin(days * 400 + 4)
-    )
-    return BASE_PRICE[symbol] * math.exp(days / 3000 + waves)
+    level, volatility, _ = MARKETS[symbol]
+    walk = _walk(symbol, _clock(symbol, t)) - WALK_AT_LEVEL_DAY[symbol]
+    return level * math.exp(volatility * walk)
 
 
-def _bar(symbol: str, t: int, step: int, precision: int) -> Bar:
-    samples = [_price(symbol, t + step * i / 8) for i in range(9)]
+def _bar(symbol: str, t: int, step: int, precision: int, now: float) -> Bar:
+    """The bar that opens at `t`, as far as `now`: the current bar ends at the latest price."""
+    samples = [_price(symbol, min(t + step * i / 8, now)) for i in range(9)]
+    _, volatility, per_minute = MARKETS[symbol]
+    # A bar that moved more than usual traded more than usual.
+    moved = (max(samples) - min(samples)) / samples[0]
+    usual = volatility * math.sqrt(step / 86400)
     return Bar(
         time=t,
         open=round(samples[0], precision),
         high=round(max(samples), precision),
         low=round(min(samples), precision),
         close=round(samples[-1], precision),
-        volume=round(step / 60 * (5 + 4 * math.sin(t / 7777)), 4),
+        volume=round((min(t + step, now) - t) / 60 * per_minute * (0.5 + 0.5 * moved / usual), 4),
     )
+
+
+def _closed(instrument: Instrument, t: int) -> bool:
+    """Stocks and FX have no bars on Saturday and Sunday (UTC)."""
+    return instrument.session != "24x7" and (t // 86400 + 3) % 7 >= 5
 
 
 class FakeProvider:
@@ -116,14 +169,16 @@ class FakeProvider:
     async def get_bars(
         self, instrument: Instrument, timeframe: Timeframe, start: int, end: int
     ) -> list[Bar]:
-        if instrument.symbol not in BASE_PRICE:
+        if instrument.symbol not in MARKETS:
             raise UnknownSymbol(f"Unknown symbol: {instrument.symbol}")
         step = timeframe.seconds
         first = -(-max(start, HISTORY_START) // step) * step
-        last = min(end, int(time.time()) + 1)
+        now = time.time()
+        last = min(end, int(now) + 1)
         return [
-            _bar(instrument.symbol, t, step, instrument.price_precision)
+            _bar(instrument.symbol, t, step, instrument.price_precision, now)
             for t in range(first, last, step)
+            if not _closed(instrument, t)
         ]
 
     def settled_before(self, timeframe: Timeframe, now: int) -> int:
@@ -133,9 +188,8 @@ class FakeProvider:
         step = timeframe.seconds
         while True:
             now = int(time.time())
-            bar = _bar(instrument.symbol, now - now % step, step, instrument.price_precision)
-            # Close follows the path up to "now" so the bar visibly moves.
-            bar.close = round(_price(instrument.symbol, now), instrument.price_precision)
-            bar.high, bar.low = max(bar.high, bar.close), min(bar.low, bar.close)
-            yield bar
+            if _closed(instrument, now):
+                await asyncio.sleep(60)
+                continue
+            yield _bar(instrument.symbol, now - now % step, step, instrument.price_precision, now)
             await asyncio.sleep(1)

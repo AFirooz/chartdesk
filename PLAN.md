@@ -295,7 +295,7 @@ Each is a pure function from bars to one or more arrays of `{time, value}`, draw
 ```
 
 - **Settings, as built** (owner's request, 2026-12-07: "like TradingView, custom build it and choose colour and line format"): the toolbar's Indicators menu only adds. Each instance has a legend row over the chart with hide, settings and remove, and shows its values under the crosshair. The settings dialog has inputs (length, source, LSMA offset; the four Ichimoku lengths) and, per line, colour, width 1 to 4 px, style solid / dashed / dotted and a show switch. Defaults stay at the brief's values, which are also TradingView's. Settings are global, not per symbol.
-- **Owner's reference setup** (added 2026-12-07 from the owner's notes): on BTC daily, SMMA length 200 with source `low` (green) and LSMA length 200, offset 0, source `close` (purple). So `source` (open, high, low, close) is a per-instance setting next to length and colour, lengths of 200 and more must work, and this setup is the milestone 2 check against the owner's reference chart.
+- **Source and long lengths** (added 2026-12-07 from the owner's notes): `source` (open, high, low, close) is a per-instance setting next to length and colour, and lengths of 200 and more must work. Milestone 2 was checked against the owner's reference chart.
 - **SMMA warm-up:** SMMA is recursive, so its value depends on where the series starts. Compute it over every loaded bar, and recompute when older history arrives. As built: an indicator definition may declare a warm-up (SMMA: 7 lengths, which leaves the seed under 0.1% weight), and the chart keeps 1,000 bars plus the largest warm-up loaded, up to the API's 5,000-bar limit.
 - **Ichimoku offsets:** Span A and Span B are drawn `displacement - 1` bars ahead of the bar they are computed on; Chikou is drawn `displacement - 1` bars back. This matches TradingView.
 - **Future bars:** drawing ahead needs timestamps past the last bar. Generate them by stepping the timeframe from the last bar. For stocks and FX this ignores closed hours; that is acceptable in version 1.
@@ -471,6 +471,7 @@ The repo is public from the first commit, so secrets and market data must never 
 **Market data**
 
 - Commit no real price data: no cached bars, no downloaded CSVs, no recorded API responses. Exchanges and brokers restrict redistribution.
+- No screenshot of real prices either: each provider's terms rule it out without written consent (checked 2026-12-15, ADR 0011). Screenshots use the fake provider.
 - Test fixtures use the provider's real response shape with made-up numbers.
 
 **Licences and attribution**
@@ -484,7 +485,7 @@ The repo is public from the first commit, so secrets and market data must never 
 
 **README must include** (kept short, owner 2026-12-11; feature detail, provider setup steps and "Provider notes" live in `docs/guide.md`)
 
-- What the app is, with one screenshot (BTC/USD daily, demo prices)
+- What the app is, with screenshots (BTC/USD daily first, then stocks, drawings and the indicator list; demo prices)
 - A quick start that works with zero keys (Coinbase only)
 - Which keys each provider needs, linking to the guide's setup steps
 - A statement that the project is not affiliated with any provider, that each user brings their own keys and follows each provider's terms, and that nothing in it is financial advice
@@ -530,7 +531,7 @@ Features the owner asked for after milestone 6. They come before milestones 7 to
 
 The owner: "the log scale doesn't work well with the indicators and drawings. In TradingView it felt different. I just need it to be correct." Nothing specific is known to be wrong yet, so this starts as an audit.
 
-- **Get a reference first.** Ask the owner for one TradingView screenshot in log scale (BTC/USD 1d with SMMA 200 low, LSMA 200 close, one trend line and one volume profile), and take the same view in this app. List every visible difference before changing code.
+- **Get a reference first.** Ask the owner for one TradingView screenshot in log scale (BTC/USD 1d with indicators, one trend line and one volume profile), and take the same view in this app. List every visible difference before changing code.
 - **What to check, each against TradingView:**
   - Indicator lines: values are computed in price space and plotted through the price scale; they must sit on the same prices as TradingView's in both modes.
   - Ichimoku cloud: the fill between the spans, in log mode.
@@ -889,7 +890,7 @@ Test the math and the provider contract; do not chase coverage on UI glue.
 | API routes | A few tests with a fake in-memory provider registered for each asset class |
 
 - **No network in tests.** Providers are tested against made-up fixtures served by a mock HTTP transport.
-- **The fake provider** lives in the test folder and generates deterministic bars. It also serves as a demo mode: `crypto = "fake"` in config must run the whole app offline.
+- **The fake provider** lives in the test folder and generates deterministic bars. It also serves as a demo mode: `crypto = "fake"` in config must run the whole app offline. Since 2026-12-16 each symbol starts from a round price near its real one and moves as a made-up random walk, so screenshots look like a market (ADR 0011); stocks and FX have no weekend bars, and Monday opens where Friday closed.
 - **Manual check per milestone:** run the app, exercise the new feature, and note what you checked in the commit or the summary to the owner.
 
 ## Working agreements
