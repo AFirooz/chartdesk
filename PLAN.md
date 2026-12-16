@@ -58,7 +58,7 @@ Version 1 is one chart in a desktop browser with three indicators, three drawing
 - Order placement or anything that touches account balances or positions
 - A database or disk cache (use an in-memory cache until it is measurably slow)
 - User accounts, cloud hosting, mobile layout (Docker was on this list until the owner asked for it on 2026-12-15, to run the app on this machine only; see F16)
-- Multi-chart layouts, alerts, a plugin system, a scripting language (F10's indicator scripts are TypeScript files in the repo, built with the app; that is not a scripting language in the app)
+- Multi-chart layouts, alerts (wanted later since 2026-12-16; see F20), a plugin system, a scripting language (F10's indicator scripts are TypeScript files in the repo, built with the app; that is not a scripting language in the app)
 - Aggregated crypto volume across exchanges (planned later; see Milestones)
 
 **Added by the owner on 2026-12-08** (see "Owner's additions"): drawing editing and styles, a symbol list panel with per-symbol indicators, notes per symbol, and saving all analyses to disk. Saving analyses is a file of the owner's own work, not a market-data cache, so the "no database or disk cache" rule above still holds for bars.
@@ -835,6 +835,62 @@ Do not build these; they are here so F10 and F11 do not close the door on them.
 - **Pine Script:** skipped (owner, 2026-12-10). If it comes back: PineTS, or plain TypeScript or Python.
 - **Saved layouts** (owner, 2026-12-11: to think about). They go in `data/user.json` (F13).
 - **Skipped (owner, 2026-12-11):** milestone 10 (crypto volume summed across exchanges) and the rest of "Target look" beyond F12.
+
+### Wanted later, brainstorm first (owner, 2026-12-16)
+
+Do not build these yet. Each one starts with its own brainstorming round with the owner: go through its questions, agree on the smallest useful version, and write the answers here. Only then is it scheduled and built. The order below is not a build order. The questions are a starting point, not a full list.
+
+#### F17. US economic calendar
+
+- **Asked:** important US dates, such as interest rate decisions.
+- **To brainstorm:**
+  - Which events: only the big ones (Fed decisions, CPI, jobs report, GDP), or more?
+  - Where they show: marks on the time axis, a list in the right panel, or both? Past events too?
+  - Dates only, or also the actual and forecast numbers?
+  - Source: free, official and allowed for this use. Candidates: the Fed's, BLS's and BEA's own schedules, or the FRED API. **Unverified.**
+  - An event is neither a bar nor an instrument, so it does not fit `DataProvider`. It needs its own small interface.
+
+#### F18. Fibonacci retracement
+
+- **Asked:** a Fibonacci retracement drawing tool.
+- **To brainstorm:**
+  - Which levels by default, and can they be changed per drawing and saved as a default (F13)?
+  - On the log scale: are the levels spaced by price or by log price? ADR 0008 says a drawing follows the chart's scale and has no setting for it.
+  - Are extensions (levels beyond 100%) part of it?
+  - What it shows: lines, fills between levels, labels with the price, the percentage or both?
+  - It should be a fifth tool in the existing drawing mechanism (ADR 0008), not a new one.
+
+#### F19. Compare symbols
+
+- **Asked:** several symbols on one chart, as % change.
+- **To brainstorm:**
+  - What is 0%: the first visible bar (moves while scrolling) or a date the owner picks?
+  - Does the main symbol stay as candles, or does everything become lines?
+  - Different trading hours: how do crypto's weekend bars line up with stocks that are closed? No price may be made up to fill a gap (ADR 0002).
+  - What happens to drawings and indicators, which are in prices, while the axis is in %?
+  - How many symbols at once, and is the comparison saved per symbol?
+
+#### F20. Price alerts
+
+- **Asked:** price alerts. They were on the "Not in version 1" list; the owner now wants them later.
+- **To brainstorm:**
+  - Who checks: the open page, or the backend, which keeps running in Docker (F16) with the page closed?
+  - How the owner is told: in the page, a browser notification, a sound, or something that reaches a phone? The last one sends data to an outside service.
+  - What sets one off: a price level only, or also crossing a trend line, a box or an indicator?
+  - Once or every time? On a touch, or only when the bar closes?
+  - A bad print must not set one off. What happens to a level crossed while the computer was asleep?
+
+#### F21. Let an AI agent read the chart, and maybe draw on it
+
+- **Asked:** some way to feed an agent the prices, drawings, indicators and other data, and maybe let it use the app, draw and analyse.
+- **To brainstorm:**
+  - Two steps, decided separately: first an agent that only reads, then one that can draw.
+  - How it connects: an export for pasting into a chat, the existing HTTP API with a short guide, or an MCP server?
+  - **The providers' terms come first.** A cloud model means sending prices to a third party, and the terms quoted in ADR 0011 restrict that. Is it allowed per provider, or only with a model that runs on this machine?
+  - Indicators are computed in the browser (ADR 0005), so the backend cannot hand them over today. Who computes them for the agent?
+  - Saved work is read once, when the page opens, so a drawing made by an agent would not show until a reload, and the page could save over it. How do the two stay in step?
+  - The owner's work must be safe: are the agent's drawings marked as its own, and can they be undone or removed in one go?
+  - What it can never do stays the same: no orders, no account endpoints, no access to the keys in `.env`, and nothing reachable from outside this machine (ADR 0010).
 
 ### Target look: the owner's TradingView layout
 
