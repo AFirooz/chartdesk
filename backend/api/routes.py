@@ -180,7 +180,7 @@ def _file(name: str) -> Any:
 
 def _saved_file_routes(name: str) -> None:
     """GET and PATCH for one saved file: the workspace, and the owner's own settings
-    (data/user.json, keys under `chartdesk.user.`)."""
+    (data/user.json, keys under `monkcharts.user.`)."""
 
     @router.get(f"/{name}", name=f"get_{name}")
     def read(store: Annotated[WorkspaceStore, _file(name)]) -> dict[str, Any]:
@@ -212,7 +212,7 @@ def put_workspace(
 @router.get("/workspace/export")
 def export_workspace(store: Annotated[WorkspaceStore, _file("workspace")]) -> JSONResponse:
     """The whole workspace as a file to download."""
-    name = f"chartdesk-workspace-{time.strftime('%Y-%m-%d')}.json"
+    name = f"monkcharts-workspace-{time.strftime('%Y-%m-%d')}.json"
     return JSONResponse(
         store.export(), headers={"Content-Disposition": f'attachment; filename="{name}"'}
     )

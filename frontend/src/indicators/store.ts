@@ -136,7 +136,7 @@ export function resolveLines(instances: readonly Instance[]): Map<string, Record
 }
 
 const storageKey = ({ assetClass, symbol }: SymbolRef): string =>
-  `chartdesk.indicators.${assetClass}.${symbol}`;
+  `monkcharts.indicators.${assetClass}.${symbol}`;
 
 /** A saved set: `{version: 2, instances}`, or a version-1 bare array. */
 function parseSet(saved: unknown): Instance[] {

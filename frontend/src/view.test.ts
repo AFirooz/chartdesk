@@ -74,7 +74,7 @@ describe('a saved view', () => {
     const view = opened(FRESH, { ...aapl, timeframe: '15m', extendedHours: true }, 'AAPL');
     saveView(view);
     expect(loadView()).toEqual(view);
-    expect([...items.keys()]).toEqual(['chartdesk.view']);
+    expect([...items.keys()]).toEqual(['monkcharts.view']);
   });
 });
 

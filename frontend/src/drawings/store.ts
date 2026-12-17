@@ -12,9 +12,9 @@ import { LINE_WIDTHS, type Drawing, type DrawingKind, type DrawingStyle, type Li
 export * from './types';
 
 function key(assetClass: AssetClass, symbol: string): string {
-  return `chartdesk.drawings.${assetClass}.${symbol}`;
+  return `monkcharts.drawings.${assetClass}.${symbol}`;
 }
-const LAST_STYLES_KEY = 'chartdesk.drawingStyles';
+const LAST_STYLES_KEY = 'monkcharts.drawingStyles';
 
 const isColor = (value: unknown): value is string =>
   typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
@@ -92,7 +92,7 @@ export function saveLastStyle(kind: DrawingKind, style: DrawingStyle | undefined
 }
 
 const allHiddenKey = (assetClass: AssetClass, symbol: string): string =>
-  `chartdesk.drawingsHidden.${assetClass}.${symbol}`;
+  `monkcharts.drawingsHidden.${assetClass}.${symbol}`;
 
 /** "Hide all" for one symbol, separate from each drawing's own `hidden`. */
 export function loadAllHidden(assetClass: AssetClass, symbol: string): boolean {

@@ -4,8 +4,8 @@
 import type { AssetClass } from './api/client';
 import { load, save } from './storage';
 
-const LIST_KEY = 'chartdesk.symbols';
-const PANEL_KEY = 'chartdesk.panelOpen';
+const LIST_KEY = 'monkcharts.symbols';
+const PANEL_KEY = 'monkcharts.panelOpen';
 const ASSET_CLASSES: readonly AssetClass[] = ['crypto', 'equity', 'fx'];
 
 export interface ListedSymbol {

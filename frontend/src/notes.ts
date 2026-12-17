@@ -5,8 +5,8 @@
 import { symbolKey, type SymbolRef } from './api/client';
 import { load, save } from './storage';
 
-const NOTES_KEY = 'chartdesk.notes';
-const MODE_KEY = 'chartdesk.notesMode';
+const NOTES_KEY = 'monkcharts.notes';
+const MODE_KEY = 'monkcharts.notesMode';
 
 /** Writing in the text box, or reading the Markdown rendered. */
 export type NotesMode = 'edit' | 'preview';

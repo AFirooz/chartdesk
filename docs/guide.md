@@ -1,4 +1,4 @@
-# chartdesk guide
+# monkcharts guide
 
 How each part of the app works, and what each data provider's data looks like.
 Setup and licence are in the [README](../README.md).
@@ -51,7 +51,7 @@ The panel on the right holds your symbols, across asset classes, in your order.
 
 The symbol list, drawings, indicators, notes, timeframes and theme are saved by the
 backend in one file, `data/workspace.json` (change it under `[workspace]` in
-`config.toml`, or with `CHARTDESK_WORKSPACE`). Any browser that opens the app sees
+`config.toml`, or with `MONKCHARTS_WORKSPACE`). Any browser that opens the app sees
 the same workspace, and it survives restarts. `data/` is never committed.
 
 - **Backup:** toolbar → **Workspace → Export…** downloads the whole file; **Import…**
@@ -342,13 +342,13 @@ repo root:
 | Stop it until you start it again | `docker compose stop` |
 | Stop it and remove the container | `docker compose down` |
 
-- The app is at <http://chartdesk.localhost> or <http://tradingview.localhost>. Names
+- The app is at <http://monkcharts.localhost> or <http://tradingview.localhost>. Names
   that end in `.localhost` always lead to your own machine, so there is nothing to
   set up. The app answers to these two only, not to `127.0.0.1`; the list is
-  `CHARTDESK_HOSTS` in `compose.yaml`.
+  `MONKCHARTS_HOSTS` in `compose.yaml`.
 - It uses port 80, so that the address needs no number. If another program has that
   port, the container does not start: change `80` in `compose.yaml` to, say, `24278`
-  and open `http://chartdesk.localhost:24278`. Keep `127.0.0.1:` in front of it:
+  and open `http://monkcharts.localhost:24278`. Keep `127.0.0.1:` in front of it:
   without it, anyone on your network could open the app.
 - It starts again after a reboot once Docker itself is running. With Docker
   Desktop, turn on **Settings → General → Start Docker Desktop when you sign in**.

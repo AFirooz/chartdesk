@@ -20,25 +20,25 @@ CONFIG_PATH = ROOT / "config.toml"
 
 
 def workspace_path(config: Path) -> Path:
-    """`CHARTDESK_WORKSPACE`, else `[workspace] path` in config.toml, else
+    """`MONKCHARTS_WORKSPACE`, else `[workspace] path` in config.toml, else
     data/workspace.json; relative to the repo root."""
-    configured = os.environ.get("CHARTDESK_WORKSPACE")
+    configured = os.environ.get("MONKCHARTS_WORKSPACE")
     if not configured and config.is_file():
         configured = tomllib.loads(config.read_text()).get("workspace", {}).get("path")
     return ROOT / (configured or "data/workspace.json")
 
 
 def frontend_path() -> Path | None:
-    """`CHARTDESK_FRONTEND`, the built frontend to serve; relative to the repo root. Set in
+    """`MONKCHARTS_FRONTEND`, the built frontend to serve; relative to the repo root. Set in
     the Docker image only: under `make dev` Vite serves the frontend."""
-    configured = os.environ.get("CHARTDESK_FRONTEND")
+    configured = os.environ.get("MONKCHARTS_FRONTEND")
     return ROOT / configured if configured else None
 
 
 def allowed_hosts() -> list[str]:
-    """`CHARTDESK_HOSTS`, the names the app answers to, separated by commas (set in
+    """`MONKCHARTS_HOSTS`, the names the app answers to, separated by commas (set in
     compose.yaml). Empty: any name."""
-    names = os.environ.get("CHARTDESK_HOSTS", "").split(",")
+    names = os.environ.get("MONKCHARTS_HOSTS", "").split(",")
     return [name.strip() for name in names if name.strip()]
 
 
@@ -52,7 +52,7 @@ def create_app(
     frontend keeps its state in the browser (tests, demos). The user file is
     `user.json` next to the workspace file. With a frontend path the built frontend is
     served at `/`. With hosts, a request under any other name gets a 400."""
-    app = FastAPI(title="chartdesk", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app = FastAPI(title="monkcharts", docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.state.registry = registry
     app.state.workspace = WorkspaceStore(workspace) if workspace else None
     app.state.user = (

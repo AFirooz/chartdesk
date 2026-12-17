@@ -8,6 +8,6 @@ equity = "alpaca"
 fx     = "oanda"
 
 # Your drawings, indicators, notes and symbol list. Relative to the repo root; data/ is
-# never committed. CHARTDESK_WORKSPACE in the environment overrides it.
+# never committed. MONKCHARTS_WORKSPACE in the environment overrides it.
 [workspace]
 path = "data/workspace.json"

@@ -1,4 +1,4 @@
-# chartdesk
+# monkcharts
 
 A charting app for crypto, stocks and FX that runs on your own computer. It is
 free and open source, and your charts stay in a file on your own disk.
@@ -11,7 +11,7 @@ I chart as a hobby. As TradingView tightened the limits on its free plan, I lost
 
 It is not a trading platform. It shows charts, and it will never place an order.
 
-If a tool you need is missing, or you find a bug, please [open an issue](https://github.com/AFirooz/chartdesk/issues).
+If a tool you need is missing, or you find a bug, please [open an issue](https://github.com/AFirooz/monkcharts/issues).
 
 ## What it does
 
@@ -38,8 +38,8 @@ A few more views, each in the Dark and Mono themes:
 ## Quick start
 
 ```sh
-git clone https://github.com/AFirooz/chartdesk.git
-cd chartdesk
+git clone https://github.com/AFirooz/monkcharts.git
+cd monkcharts
 ```
 
 Then run it in one of two ways. Either way, a BTC/USD chart loads straight from Coinbase, with no keys to set up.
@@ -53,7 +53,7 @@ mkdir -p data
 docker compose up -d
 ```
 
-Then open <http://chartdesk.localhost>. The [guide](docs/guide.md#running-in-docker) covers stopping, updating and the rest.
+Then open <http://monkcharts.localhost>. The [guide](docs/guide.md#running-in-docker) covers stopping, updating and the rest.
 
 ### Run it from source
 

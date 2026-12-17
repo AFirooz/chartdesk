@@ -1,5 +1,5 @@
 [project]
-name = "chartdesk"
+name = "monkcharts"
 version = "0.1.0"
 description = "Personal charting app: candlesticks, indicators, drawings and a fixed range volume profile on your own data."
 readme = "README.md"

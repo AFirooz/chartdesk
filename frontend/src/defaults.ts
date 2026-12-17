@@ -13,8 +13,8 @@ import type { Inputs, LineChoice } from './indicators/common';
 import { forget, load, save } from './storage';
 import { theme } from './theme';
 
-const INDICATORS_KEY = 'chartdesk.user.indicatorDefaults';
-const DRAWINGS_KEY = 'chartdesk.user.drawingDefaults';
+const INDICATORS_KEY = 'monkcharts.user.indicatorDefaults';
+const DRAWINGS_KEY = 'monkcharts.user.drawingDefaults';
 
 export interface IndicatorDefault {
   inputs: Inputs;

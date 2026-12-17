@@ -12,7 +12,7 @@ import {
 } from './api/client';
 import { load, save } from './storage';
 
-const VIEW_KEY = 'chartdesk.view';
+const VIEW_KEY = 'monkcharts.view';
 const FIRST_SYMBOL: Record<AssetClass, string> = {
   crypto: 'BTC/USD',
   equity: 'AAPL',

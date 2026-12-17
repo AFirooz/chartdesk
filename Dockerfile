@@ -16,7 +16,7 @@ RUN uv sync --locked --no-dev --no-cache
 COPY LICENSE NOTICE ./
 COPY backend/ backend/
 COPY --from=frontend /frontend/dist frontend/dist
-ENV PATH="/app/.venv/bin:$PATH" CHARTDESK_FRONTEND=frontend/dist
+ENV PATH="/app/.venv/bin:$PATH" MONKCHARTS_FRONTEND=frontend/dist
 USER 1000:1000
 # 0.0.0.0 is the container's own network; compose.yaml decides who can reach it. No access
 # log: an open page asks for prices every few seconds, day and night.

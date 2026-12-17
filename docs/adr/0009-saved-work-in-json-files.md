@@ -6,7 +6,7 @@ These files hold the owner's own analyses, never market data or secrets, so they
 
 ## Consequences
 
-- All saved state goes through `frontend/src/storage.ts`, which reaches the backend only through `frontend/src/api/client.ts`. Entries are flat `chartdesk.*` keys.
+- All saved state goes through `frontend/src/storage.ts`, which reaches the backend only through `frontend/src/api/client.ts`. Entries are flat `monkcharts.*` keys.
 - Writes are atomic, and the previous file is kept as `.bak`. A file that cannot be read, or that has a newer version number, is never written over: the page says so, and that session's changes stay in the browser.
 - With two tabs open, the last save of a key wins. There is no merging.
 - The user file is separate so that exporting or importing a workspace moves analyses, not preferences. Saved layouts will go there.

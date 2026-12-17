@@ -1,5 +1,5 @@
-# Runs the app in the background: `docker compose up -d`, then http://chartdesk.localhost
-name: chartdesk
+# Runs the app in the background: `docker compose up -d`, then http://monkcharts.localhost
+name: monkcharts
 
 services:
   app:
@@ -16,9 +16,9 @@ services:
     environment:
       # The only names the app answers to. Every name under .localhost leads to this
       # machine, so without this list any of them would open it.
-      CHARTDESK_HOSTS: chartdesk.localhost,tradingview.localhost
+      MONKCHARTS_HOSTS: monkcharts.localhost,tradingview.localhost
       # Always inside the mounted folder; a path inside the container would be lost with it.
-      CHARTDESK_WORKSPACE: data/workspace.json
+      MONKCHARTS_WORKSPACE: data/workspace.json
     volumes:
       - ./data:/app/data
       - ./config.toml:/app/config.toml:ro

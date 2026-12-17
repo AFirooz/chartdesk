@@ -4,12 +4,16 @@ notes, the view and the theme, as key -> value pairs written by the frontend's
 
 The owner's own settings, which apply to every symbol (an indicator's or drawing's
 defaults, later saved layouts), go in a second file of the same shape, `user.json`
-next to the workspace file, with keys under `chartdesk.user.`.
+next to the workspace file, with keys under `monkcharts.user.`.
 
 File shape: {"version": 1, "entries": {key: value}}. Every write goes to a temporary
 file that replaces the real one, and the previous file is kept as `<name>.bak`. A file
 that cannot be read is never written over: every call fails until it is fixed or
 restored from the backup.
+
+The app was called chartdesk until 2026-12-16. Keys saved under that name are read as
+the same keys under this one (`current_key`), in a file on disk and in an imported one;
+the file is rewritten with the new keys at its next save.
 """
 
 import json
@@ -22,13 +26,21 @@ from pathlib import Path
 from typing import Any
 
 VERSION = 1
-KEY_PREFIX = "chartdesk."
-USER_PREFIX = "chartdesk.user."
+KEY_PREFIX = "monkcharts."
+USER_PREFIX = "monkcharts.user."
+OLD_KEY_PREFIX = "chartdesk."
 MAX_KEY_LENGTH = 200
 
 
 class WorkspaceError(Exception):
     """The file cannot be read, or a change is malformed. The message says which."""
+
+
+def current_key(key: str) -> str:
+    """A key saved under the app's old name, as it is spelled now. Others unchanged."""
+    if key.startswith(OLD_KEY_PREFIX):
+        return KEY_PREFIX + key[len(OLD_KEY_PREFIX) :]
+    return key
 
 
 def valid_key(key: object) -> bool:
@@ -54,11 +66,14 @@ def parse_entries(raw: Any, valid: Callable[[object], bool] = valid_key) -> dict
         raise WorkspaceError("not a workspace file: missing version")
     if version > VERSION:
         raise WorkspaceError(f"workspace version {version} is newer than this app ({VERSION})")
-    entries = raw["entries"]
+    saved = raw["entries"]
+    # Old-name keys first, so a key saved under both names keeps the new one's value.
+    old = {current_key(k): v for k, v in saved.items() if k.startswith(OLD_KEY_PREFIX)}
+    entries = old | {k: v for k, v in saved.items() if not k.startswith(OLD_KEY_PREFIX)}
     bad = [key for key in entries if not valid(key)]
     if bad:
         raise WorkspaceError(f"bad key: {bad[0][:60]!r}")
-    return dict(entries)
+    return entries
 
 
 class WorkspaceStore:

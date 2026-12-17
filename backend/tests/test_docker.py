@@ -19,13 +19,13 @@ def client(frontend: Path | None = None, hosts: list[str] | None = None) -> Test
 
 
 def test_serves_the_built_frontend_beside_the_api(tmp_path):
-    (tmp_path / "index.html").write_text("<title>chartdesk</title>")
+    (tmp_path / "index.html").write_text("<title>monkcharts</title>")
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "main.js").write_text("1")
     app = client(tmp_path)
 
     page = app.get("/")
-    assert page.text == "<title>chartdesk</title>"
+    assert page.text == "<title>monkcharts</title>"
     assert page.headers["cache-control"] == "no-cache"
     again = app.get("/", headers={"If-None-Match": page.headers["etag"]})
     assert (again.status_code, again.headers["cache-control"]) == (304, "no-cache")
@@ -38,12 +38,12 @@ def test_serves_no_frontend_unless_asked_to():
 
 
 def test_answers_only_to_its_own_names():
-    app = client(hosts=["chartdesk.localhost", "tradingview.localhost"])
+    app = client(hosts=["monkcharts.localhost", "tradingview.localhost"])
 
     def status(host: str) -> int:
         return app.get("/api/health", headers={"Host": host}).status_code
 
-    assert status("chartdesk.localhost") == 200
+    assert status("monkcharts.localhost") == 200
     assert status("tradingview.localhost:24278") == 200  # the port does not matter
     assert status("other.localhost") == 400
     assert status("127.0.0.1") == 400

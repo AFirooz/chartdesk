@@ -41,11 +41,11 @@ describe('defaults', () => {
     const instance = createInstance(rsi);
     expect(instance.inputs).toEqual({ length: 9, source: 'hl2' });
     expect(instance.lines.rsi).toEqual({ color: '#00ff00' });
-    expect(load('chartdesk.user.indicatorDefaults')).toHaveProperty('rsi'); // in the user file's keys
+    expect(load('monkcharts.user.indicatorDefaults')).toHaveProperty('rsi'); // in the user file's keys
 
     saveIndicatorDefault('rsi', undefined);
     expect(createInstance(rsi).inputs).toEqual({ length: 14, source: 'close' });
-    expect(load('chartdesk.user.indicatorDefaults')).toBeUndefined();
+    expect(load('monkcharts.user.indicatorDefaults')).toBeUndefined();
   });
 
   it('a bad saved default falls back to the built-in values', () => {

@@ -14,7 +14,7 @@
 // tabs: the last save of a key wins.
 //
 // The owner's own settings, which apply to every symbol (an indicator's or drawing's
-// defaults, later saved layouts), have keys under `chartdesk.user.` and go to a
+// defaults, later saved layouts), have keys under `monkcharts.user.` and go to a
 // second file, data/user.json (`/api/user`), the same way. They are not part of a
 // workspace export or import.
 //
@@ -34,15 +34,18 @@ import {
   type SavedFileName,
 } from './api/client';
 
-const PREFIX = 'chartdesk.';
-export const USER_PREFIX = 'chartdesk.user.';
+const PREFIX = 'monkcharts.';
+// The app's name until 2026-12-16. A file exported then has its keys under it; the
+// backend reads its own files the same way (backend/services/workspace.py).
+const OLD_PREFIX = 'chartdesk.';
+export const USER_PREFIX = 'monkcharts.user.';
 const SAVE_DELAY_MS = 400;
 const RETRY_MS = 5000;
 const START_TIMEOUT_MS = 4000;
 // Read by index.html before any script, so it is always mirrored in localStorage.
-const THEME_KEY = 'chartdesk.theme';
+const THEME_KEY = 'monkcharts.theme';
 // In localStorage only, outside PREFIX: this browser's old state was moved in.
-const SYNCED_KEY = 'chartdesk-synced';
+const SYNCED_KEY = 'monkcharts-synced';
 
 export type StorageMode = 'file' | 'browser';
 
@@ -109,17 +112,26 @@ export function readProblem(error: unknown): string | null {
 const withoutUserKeys = (entries: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(entries).filter(([key]) => !isUserKey(key)));
 
-/** The file's entries, or an error saying it is not an exported workspace. */
+const isOldKey = (key: string): boolean => key.startsWith(OLD_PREFIX);
+const currentKey = (key: string): string => (isOldKey(key) ? PREFIX + key.slice(OLD_PREFIX.length) : key);
+
+/**
+ * The file's entries, or an error saying it is not an exported workspace. Keys saved
+ * under the app's old name come back under this one.
+ */
 export function checkWorkspaceFile(file: unknown): Record<string, unknown> {
-  const entries = (file as Partial<SavedFile> | null)?.entries;
+  const saved = (file as Partial<SavedFile> | null)?.entries;
   const ok =
     (file as Partial<SavedFile> | null)?.version === 1 &&
-    typeof entries === 'object' &&
-    entries !== null &&
-    !Array.isArray(entries) &&
-    Object.keys(entries).every((key) => key.startsWith(PREFIX));
-  if (!ok) throw new Error('Not a chartdesk workspace file.');
-  return entries;
+    typeof saved === 'object' &&
+    saved !== null &&
+    !Array.isArray(saved) &&
+    Object.keys(saved).every((key) => key.startsWith(PREFIX) || isOldKey(key));
+  if (!ok) throw new Error('Not a monkcharts workspace file.');
+  const keys = Object.keys(saved);
+  // Old-name keys first, so a key saved under both names keeps the new one's value.
+  const ordered = [...keys.filter(isOldKey), ...keys.filter((key) => !isOldKey(key))];
+  return Object.fromEntries(ordered.map((key) => [currentKey(key), saved[key]]));
 }
 
 /**

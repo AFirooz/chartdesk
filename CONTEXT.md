@@ -1,4 +1,4 @@
-# chartdesk
+# monkcharts
 
 A personal charting app: one owner looks at stocks, FX and crypto on their own machine, with market data from their own accounts. This file is the project's vocabulary and nothing else; decisions are in `docs/adr/`.
 

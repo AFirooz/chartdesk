@@ -78,7 +78,7 @@ const MONO: Theme = {
 };
 
 export const THEMES: Record<ThemeName, Theme> = { dark: DARK, mono: MONO };
-const STORAGE_KEY = 'chartdesk.theme';
+const STORAGE_KEY = 'monkcharts.theme';
 
 let current: Theme = loadTheme();
 

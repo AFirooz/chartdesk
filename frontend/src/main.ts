@@ -196,7 +196,7 @@ async function exportToFile(): Promise<void> {
   const blob = new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = `chartdesk-workspace-${new Date().toISOString().slice(0, 10)}.json`;
+  link.download = `monkcharts-workspace-${new Date().toISOString().slice(0, 10)}.json`;
   link.click();
   URL.revokeObjectURL(link.href);
 }

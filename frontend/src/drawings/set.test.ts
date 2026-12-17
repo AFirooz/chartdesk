@@ -270,7 +270,7 @@ describe('the drawings of the symbol on screen', () => {
       expect(set.current()).toBeUndefined();
       expect(set.list()).toEqual([]);
       expect(saved()).toEqual([]);
-      expect(localStorage.getItem('chartdesk.drawings.crypto.BTC/USD')).toBeNull();
+      expect(localStorage.getItem('monkcharts.drawings.crypto.BTC/USD')).toBeNull();
     });
   });
 });
