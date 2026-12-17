@@ -59,6 +59,16 @@ class StreamHub:
         """Number of open upstream streams (for tests)."""
         return len(self._feeds)
 
+    def close(self) -> None:
+        """End every stream: the providers behind them were built again. Each client is
+        told, and falls back to polling until it opens a new stream."""
+        feeds, self._feeds = self._feeds, {}
+        for feed in feeds.values():
+            assert feed.task
+            feed.task.cancel()
+            for subscriber in feed.subscribers:
+                subscriber.fail(ProviderUnavailable("The data providers were set up again."))
+
     @asynccontextmanager
     async def subscribe(self, series: Series) -> AsyncIterator[Subscriber]:
         # UnknownSymbol early

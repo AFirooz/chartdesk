@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from backend.core.models import AssetClass, Bar, Instrument, Timeframe
-from backend.core.provider import ProviderRateLimited, UnknownSymbol
+from backend.core.provider import ProviderRateLimited, ProviderUnavailable, UnknownSymbol
 from backend.core.registry import Registry
 from backend.services.bars import BarsService, Series
 from backend.services.streams import StreamHub
@@ -150,6 +150,20 @@ async def test_a_provider_error_reaches_every_client_and_ends_the_feed():
         with pytest.raises(ProviderRateLimited):
             await client.next()
         assert hub.active() == 0
+
+
+async def test_closing_the_hub_ends_every_stream_and_tells_its_clients():
+    provider = ScriptedProvider()
+    hub = StreamHub(service(provider))
+    async with hub.subscribe(Series(AssetClass.CRYPTO, "BTC/USD", Timeframe.H1)) as client:
+        provider.queue.put_nowait(bar(DAY0, 1, 1, 1, 1))
+        assert await client.next() == [bar(DAY0, 1, 1, 1, 1)]
+        hub.close()
+        with pytest.raises(ProviderUnavailable):
+            await client.next()
+        assert hub.active() == 0
+    await asyncio.sleep(0)
+    assert provider.closed == 1
 
 
 async def test_unknown_symbol_fails_before_subscribing():

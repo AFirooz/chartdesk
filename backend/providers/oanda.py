@@ -72,7 +72,7 @@ GRANULARITIES = {
     Timeframe.H1: "H1",
     Timeframe.D1: "D",
 }
-AUTH_MESSAGE = "OANDA rejected the token. Check OANDA_API_TOKEN and OANDA_ENV in .env."
+AUTH_MESSAGE = "OANDA rejected the token. Check the API token and the account type."
 CURRENCIES = {
     "AUD": "Australian Dollar",
     "CAD": "Canadian Dollar",
@@ -170,10 +170,10 @@ class OandaProvider:
     def from_env(cls) -> "OandaProvider":
         token = os.environ.get("OANDA_API_TOKEN", "").strip()
         if not token:
-            raise ProviderNotConfigured("Set OANDA_API_TOKEN in .env.")
+            raise ProviderNotConfigured("OANDA needs an API token.")
         environment = os.environ.get("OANDA_ENV", "").strip().lower() or "practice"
         if environment not in HOSTS:
-            raise ProviderNotConfigured('OANDA_ENV in .env must be "practice" or "live".')
+            raise ProviderNotConfigured('The OANDA account type must be "practice" or "live".')
         account_id = os.environ.get("OANDA_ACCOUNT_ID", "").strip() or None
         return cls(token, environment, account_id)
 

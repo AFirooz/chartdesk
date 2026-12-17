@@ -73,9 +73,7 @@ TIMEFRAMES = {
     Timeframe.H1: "1Hour",
     Timeframe.D1: "1Day",
 }
-AUTH_MESSAGE = (
-    "Alpaca rejected the API keys. Check ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY in .env."
-)
+AUTH_MESSAGE = "Alpaca rejected the API keys. Check the API key ID and the API secret key."
 # Stream error codes from the docs' table.
 STREAM_ERRORS: dict[int, Callable[[str], ProviderError]] = {
     402: lambda _: ProviderAuthError(AUTH_MESSAGE),
@@ -157,7 +155,7 @@ class AlpacaProvider:
         key_id = os.environ.get("ALPACA_API_KEY_ID", "").strip()
         secret = os.environ.get("ALPACA_API_SECRET_KEY", "").strip()
         if not key_id or not secret:
-            raise ProviderNotConfigured("Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY in .env.")
+            raise ProviderNotConfigured("Alpaca needs an API key ID and an API secret key.")
         return cls(key_id, secret)
 
     # --- protocol ----------------------------------------------------------

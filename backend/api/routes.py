@@ -28,6 +28,7 @@ from backend.core.provider import (
     UnknownSymbol,
 )
 from backend.services.bars import BarsService, Series
+from backend.services.keys import KeysError, SavedKeys
 from backend.services.quotes import MAX_QUOTES, quote
 from backend.services.streams import StreamHub
 from backend.services.volume_profile import profile_for_range
@@ -65,6 +66,10 @@ def add_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(WorkspaceError)
     async def workspace_error(_: Request, exc: WorkspaceError) -> JSONResponse:
         return _error("workspace_error", str(exc), 400)
+
+    @app.exception_handler(KeysError)
+    async def keys_error(_: Request, exc: KeysError) -> JSONResponse:
+        return _error("keys_error", str(exc), 400)
 
     @app.exception_handler(_NoFile)
     async def no_file(_: Request, exc: _NoFile) -> JSONResponse:
@@ -216,6 +221,33 @@ def export_workspace(store: Annotated[WorkspaceStore, _file("workspace")]) -> JS
     return JSONResponse(
         store.export(), headers={"Content-Disposition": f'attachment; filename="{name}"'}
     )
+
+
+@router.get("/keys")
+def get_keys(request: Request, saved: Annotated[SavedKeys, _file("keys")]) -> list[dict[str, Any]]:
+    """For the keys dialog: the providers config.toml names and the keys each needs.
+    Never a secret key's value, only whether it is set and where."""
+    return [
+        {**source, "keys": saved.status(source["keys"])}
+        for source in request.app.state.registry.sources()
+    ]
+
+
+@router.patch("/keys", status_code=204)
+async def patch_keys(
+    request: Request,
+    keys: Annotated[dict[str, str | None], Body(embed=True)],
+    saved: Annotated[SavedKeys, _file("keys")],
+) -> None:
+    """{"keys": {NAME: value}} saves those keys; null or "" removes the saved one. The
+    providers are then built again, and nothing made with the old ones is kept: not the
+    cached bars, not the open streams."""
+    saved.update(keys)
+    state = request.app.state
+    state.registry.reload()
+    state.streams.close()
+    state.bars = BarsService(state.registry)
+    state.streams = StreamHub(state.bars)
 
 
 @router.websocket("/stream")

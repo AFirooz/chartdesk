@@ -1,4 +1,5 @@
-# Maps each asset class to one data provider. No secrets here; those live in .env.
+# Maps each asset class to one data provider. No secrets here: keys are entered in the
+# app (Workspace -> Provider keys), which from source keeps them in .env.
 # An asset class whose provider is missing or not set up is shown as disabled.
 # "fake" is an offline demo provider with made-up prices.
 

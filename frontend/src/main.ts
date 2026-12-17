@@ -25,6 +25,7 @@ import {
 import { THEMES, THEME_NAMES, applyPageTheme, setTheme, theme, type ThemeName } from './theme';
 import { Drawbar } from './ui/drawbar';
 import { confirmDialog, noticeDialog } from './ui/controls';
+import { openKeysDialog } from './ui/keys-dialog';
 import { DrawingBar } from './ui/drawing-bar';
 import { openDrawingSettings } from './ui/drawing-dialog';
 import { DrawingList } from './ui/drawing-list';
@@ -252,6 +253,7 @@ const toolbar = new Toolbar(document.getElementById('toolbar')!, {
   onTheme: (name) => applyTheme(name),
   onExportWorkspace: () => void exportToFile(),
   onImportWorkspace: importFromFile,
+  onProviderKeys: () => void openKeysDialog(),
 },
   SCRIPTS.map((def) => ({ value: def.type, label: def.name, alsoKnownAs: def.alsoKnownAs })),
   THEME_NAMES.map((name) => ({ value: name, label: THEMES[name].label })),
@@ -360,7 +362,7 @@ async function start(): Promise<void> {
   const enabled = classes.filter((info) => info.enabled).map((info) => info.asset_class);
   enabledClasses = enabled;
   if (enabled.length === 0) {
-    status('No data provider is set up. Check config.toml.', true);
+    status('No data provider is set up. Add keys under Workspace → Provider keys, or check config.toml.', true);
     return;
   }
   // An asset class that is no longer set up cannot be opened again.

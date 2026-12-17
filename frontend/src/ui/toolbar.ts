@@ -1,5 +1,5 @@
 // The top toolbar: asset class, symbol search, timeframes, data-source
-// label, workspace backup, theme.
+// label, workspace backup and provider keys, theme.
 
 import {
   ASSET_CLASS_LABELS,
@@ -31,6 +31,7 @@ export interface ToolbarHandlers {
   onTheme(name: ThemeName): void;
   onExportWorkspace(): void;
   onImportWorkspace(): void;
+  onProviderKeys(): void;
 }
 
 export class Toolbar {
@@ -104,6 +105,11 @@ export class Toolbar {
         title: 'Replace everything with an exported file',
         onPick: handlers.onImportWorkspace,
       },
+      {
+        label: 'Provider keys…',
+        title: 'The keys of the data providers that need them (stocks, FX)',
+        onPick: handlers.onProviderKeys,
+      },
     ]);
     workspace.classList.add('right');
     workspace.title = savedWhere;
@@ -136,7 +142,7 @@ export class Toolbar {
         option.value = info.asset_class;
         option.textContent = ASSET_CLASS_LABELS[info.asset_class];
         option.disabled = !info.enabled; // greyed out
-        if (!info.enabled) option.title = 'No data provider is set up for this asset class.';
+        if (!info.enabled) option.title = 'No data provider is set up for this asset class. Add its keys under Workspace → Provider keys.';
         return option;
       }),
     );

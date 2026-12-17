@@ -1004,6 +1004,46 @@ dialog.settings footer button + button {
   margin-left: 6px;
 }
 
+/* The keys dialog (ui/keys-dialog.ts): wider boxes, for keys */
+
+dialog.keys .field {
+  grid-template-columns: 150px 260px;
+}
+
+dialog.keys p {
+  max-width: 416px;
+}
+
+dialog.keys h4 .state {
+  margin-left: 8px;
+  color: var(--muted);
+}
+
+dialog.keys h4 .state.on {
+  color: var(--up);
+}
+
+dialog.keys p.note {
+  margin-top: 12px;
+  color: var(--muted);
+}
+
+dialog.keys p.note a {
+  color: var(--active);
+}
+
+dialog.keys p.problem {
+  color: var(--error);
+}
+
+dialog.keys footer {
+  justify-content: flex-end;
+}
+
+dialog.keys input:disabled {
+  color: var(--muted);
+}
+
 button.danger {
   color: var(--error-text);
   background: var(--error);

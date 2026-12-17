@@ -225,6 +225,42 @@ export function replaceWorkspace(file: SavedFile): Promise<void> {
   return send('PUT', 'workspace', JSON.stringify(file));
 }
 
+// --- provider keys (the backend's keys file), set in the keys dialog
+
+/** One value a provider is set up with. A secret one's value is never sent to the page. */
+export interface KeyInfo {
+  /** The environment variable, which is also what is sent back to save it. */
+  name: string;
+  label: string;
+  secret: boolean;
+  /** When not empty, the only values allowed. */
+  choices: string[];
+  set: boolean;
+  /** Where it is set: the environment, which wins and is not changed here, or the backend's keys file. */
+  from: 'environment' | 'saved' | null;
+  /** Only when set and not secret. */
+  value?: string;
+}
+
+/** A data provider config.toml names, with the keys it needs (none for some). */
+export interface KeySource {
+  source: string;
+  asset_classes: AssetClass[];
+  /** It is running for an asset class. Wrong keys still count: they fail at the first request. */
+  enabled: boolean;
+  keys: KeyInfo[];
+}
+
+/** ApiError `not_configured` when the backend runs without a keys file. */
+export function fetchKeys(): Promise<KeySource[]> {
+  return request('keys', {});
+}
+
+/** Save these keys; a null value removes the saved one. The backend then builds its providers again. */
+export function saveKeys(keys: Record<string, string | null>): Promise<void> {
+  return send('PATCH', 'keys', JSON.stringify({ keys }));
+}
+
 type StreamMessage =
   | { type: 'bar'; bar: Bar }
   | { type: 'error'; error: { code: string; message: string } };
