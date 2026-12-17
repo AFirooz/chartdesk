@@ -81,7 +81,7 @@ export async function openKeysDialog(): Promise<void> {
     element.querySelector('h4')!.append(state);
     if (source.keys.length === 0) {
       const none = document.createElement('p');
-      none.textContent = 'Needs no keys.';
+      none.textContent = 'No keys needed.';
       element.append(none);
     }
     for (const key of source.keys) {
@@ -106,13 +106,8 @@ export async function openKeysDialog(): Promise<void> {
   guide.href = GUIDE;
   guide.target = '_blank';
   guide.rel = 'noopener';
-  guide.textContent = 'How to get the keys, and where they are kept';
-  note.append(
-    'Saved on this machine only, apart from your charts, and never shown again. ' +
-      'They are sent to their provider and nowhere else. ',
-    guide,
-    '.',
-  );
+  guide.textContent = 'how to get the keys, and where they are kept';
+  note.append('Saved on this machine only. Read more on ', guide, '.');
 
   const footer = document.createElement('footer');
   const cancel = document.createElement('button');
