@@ -122,7 +122,9 @@ def test_provider_errors_map_to_codes(error, code, status):
     assert r.json() == {"error": {"code": code, "message": str(error)}}
 
 
-def test_quotes_give_last_and_change_since_the_previous_daily_close():
+def test_quotes_give_last_and_change_since_the_previous_daily_close(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)  # the demo price moves with the clock
     c = client(classes=(AssetClass.CRYPTO, AssetClass.FX))
     items = ["crypto:BTC/USD", "fx:eur/usd", "equity:AAPL", "crypto:NOPE/USD"]
     btc, eur, aapl, nope = c.get("/api/quotes", params={"items": items}).json()
