@@ -2,7 +2,7 @@
 BACKEND_PORT ?= 8000
 export BACKEND_PORT
 
-.PHONY: dev test lint install
+.PHONY: dev test lint install image
 
 install: frontend/node_modules
 	uv sync
@@ -26,3 +26,8 @@ lint: install
 	uv run ruff check backend
 	uv run ruff format --check backend
 	npm --prefix frontend run typecheck
+
+# The Docker image built from this code, under the published image's name, so that
+# `docker compose up -d` runs it. `docker compose pull` goes back to the published one.
+image:
+	docker build -t ghcr.io/afirooz/monkcharts .

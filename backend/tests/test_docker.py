@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from backend.core.models import AssetClass
 from backend.core.registry import Registry
-from backend.main import create_app
+from backend.main import create_app, keys_path
 from backend.tests.fake_provider import FakeProvider
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,10 +57,36 @@ def test_the_port_is_published_on_this_machine_only():
     assert not any("network_mode" in service for service in services.values())
 
 
+def test_the_compose_file_needs_nothing_beside_it(monkeypatch):
+    """It is downloaded on its own, so it may not build, or read or mount a file next
+    to it: Docker would make a missing one as a folder. The keys go in a volume Docker
+    keeps, apart from the folder with the saved work."""
+    compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
+    (app,) = compose["services"].values()
+    assert app["image"] == "ghcr.io/afirooz/monkcharts"
+    assert "build" not in app and "env_file" not in app
+    assert app["volumes"] == ["./data:/app/data", "keys:/app/keys"]
+    assert compose["volumes"] == {"keys": None}
+    assert app["environment"]["MONKCHARTS_WORKSPACE"] == "data/workspace.json"
+
+    monkeypatch.setenv("MONKCHARTS_KEYS", app["environment"]["MONKCHARTS_KEYS"])
+    assert keys_path() == ROOT / "keys" / "keys.env"
+    monkeypatch.delenv("MONKCHARTS_KEYS")
+    assert keys_path() == ROOT / ".env"  # from source
+
+
 def test_the_image_takes_in_only_listed_files():
     lines = (ROOT / ".dockerignore").read_text().splitlines()
     rules = [line for line in lines if line and not line.startswith("#")]
     assert rules[0] == "*"
     allowed = {rule[1:] for rule in rules if rule.startswith("!")}
-    assert allowed == {"backend", "frontend", "pyproject.toml", "uv.lock", "LICENSE", "NOTICE"}
+    assert allowed == {
+        "backend",
+        "frontend",
+        "pyproject.toml",
+        "uv.lock",
+        "config.toml",
+        "LICENSE",
+        "NOTICE",
+    }
     assert "**/.env*" in rules

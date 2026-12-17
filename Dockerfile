@@ -1,21 +1,31 @@
-# The whole app in one image: the built frontend, served by the backend. Run it with
-# `docker compose up -d` (compose.yaml), which keeps the port on this machine only.
+# The whole app in one small image: the built frontend, served by the backend. Published
+# as ghcr.io/afirooz/monkcharts for each version tag (.github/workflows/publish.yml);
+# compose.yaml runs it and keeps the port on this machine only.
 
-FROM node:26-slim AS frontend
+# The page is the same files on every processor, so it is built once, on the builder's own.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS frontend
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM python:3.14-slim
+# The Python packages, installed by uv. Only the folder they land in goes on.
+FROM python:3.14-alpine AS packages
 COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-cache
-COPY LICENSE NOTICE ./
+
+FROM python:3.14-alpine
+WORKDIR /app
+COPY --from=packages /app/.venv .venv
+COPY LICENSE NOTICE config.toml ./
 COPY backend/ backend/
 COPY --from=frontend /frontend/dist frontend/dist
+# For the keys volume (compose.yaml), which starts as a copy of this folder: the app's
+# user owns it, and no other user gets in.
+RUN mkdir -m 700 keys && chown 1000:1000 keys
 ENV PATH="/app/.venv/bin:$PATH" MONKCHARTS_FRONTEND=frontend/dist
 USER 1000:1000
 # 0.0.0.0 is the container's own network; compose.yaml decides who can reach it. No access

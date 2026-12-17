@@ -3,22 +3,25 @@ name: monkcharts
 
 services:
   app:
-    build: .
+    image: ghcr.io/afirooz/monkcharts
     restart: unless-stopped # also after a reboot, once Docker itself is running
     ports:
       # Keep 127.0.0.1: the app holds your provider keys and has no login, so it must not
       # be reachable from the network. Port 80 is the one a browser uses when the address
       # names none; if something else needs it, put another number here.
       - "127.0.0.1:80:8000"
-    env_file:
-      - path: .env
-        required: false # Coinbase needs no keys
     environment:
       # The only names the app answers to. Every name under .localhost leads to this
       # machine, so without this list any of them would open it.
       MONKCHARTS_HOSTS: monkcharts.localhost,tradingview.localhost
-      # Always inside the mounted folder; a path inside the container would be lost with it.
+      # Always inside the mounted folders; a path inside the container would be lost with it.
       MONKCHARTS_WORKSPACE: data/workspace.json
+      MONKCHARTS_KEYS: keys/keys.env
     volumes:
+      # Your work stays in your own folder, where you can back it up.
       - ./data:/app/data
-      - ./config.toml:/app/config.toml:ro
+      # The provider keys you enter in the app stay in Docker's own local storage
+      - keys:/app/keys
+
+volumes:
+  keys:

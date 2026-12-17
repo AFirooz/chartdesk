@@ -1,10 +1,11 @@
 # Only what the image needs goes in. Everything else stays out, above all .env (keys)
-# and data/ (your work): compose.yaml hands those over when the container starts.
+# and data/ (your work): those stay on your machine.
 *
 !backend
 !frontend
 !pyproject.toml
 !uv.lock
+!config.toml
 !LICENSE
 !NOTICE
 
