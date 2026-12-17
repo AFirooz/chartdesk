@@ -37,42 +37,37 @@ A few more views, each in the Dark and Mono themes:
 
 ## Quick start
 
-```sh
-git clone https://github.com/AFirooz/monkcharts.git
-cd monkcharts
-```
+### Run it with Docker
 
-Then run it in one of two ways. Either way, a BTC/USD chart loads straight from Coinbase, with no keys to set up.
-
-### Run it in the background
-
-[Docker](https://docs.docker.com/get-docker/) keeps the app running in the background, so it is there whenever you need it:
+You need [Docker](https://docs.docker.com/get-docker/) and nothing else: there is nothing to clone or build.
 
 ```sh
-mkdir -p data
-docker compose up -d
+curl -fsSL --create-dirs -o ~/.config/monkcharts/compose.yaml https://raw.githubusercontent.com/AFirooz/monkcharts/main/compose.yaml
+docker compose -f ~/.config/monkcharts/compose.yaml up -d
 ```
 
-Then open <http://monkcharts.localhost>. The [guide](docs/guide.md#running-in-docker) covers stopping, updating and the rest.
+Then open <http://monkcharts.localhost>. A BTC/USD chart loads straight from Coinbase, with no keys to set up.
+
+The app keeps running in the background, so it is there whenever you need it, and your work is saved in `~/.config/monkcharts`. The [guide](docs/guide.md#running-in-docker) covers stopping, updating and the rest.
 
 ### Run it from source
 
 You need [uv](https://docs.astral.sh/uv/), Node 20.19+ or 22.12+, and `make`.
 
 ```sh
+git clone https://github.com/AFirooz/monkcharts.git
+cd monkcharts
 make dev
 ```
 
-Then open <http://127.0.0.1:5173>.
+Then open <http://127.0.0.1:5173>. Your work is saved in `data/` in the clone.
 
 - If port 8000 is taken, run `make dev BACKEND_PORT=8010`.
 - To try the app without a network, set `crypto = "fake"` in `config.toml` for made-up prices. The same works for `equity` and `fx`.
 
-Both ways use the same `.env`, `config.toml` and saved work.
-
 ## Adding stocks and FX
 
-Crypto works out of the box. For stocks and FX, copy `.env.example` to `.env` and fill in the keys for the providers you want:
+Crypto works out of the box. For stocks and FX, open **Workspace → Provider keys…** in the app and enter the keys of the providers you want:
 
 | Provider | Asset class | Needs |
 | --- | --- | --- |
@@ -80,7 +75,7 @@ Crypto works out of the box. For stocks and FX, copy `.env.example` to `.env` an
 | Alpaca | Stocks and ETFs | Free account: API key ID and secret |
 | OANDA | FX | Free demo account: API token |
 
-The [guide](docs/guide.md#provider-setup) walks through each setup and lists each provider's limits.
+The keys stay on your own machine and are sent to their provider and nowhere else. The [guide](docs/guide.md#provider-setup) walks through each setup and lists each provider's limits.
 
 The app has no login, so it is only reachable from your own machine (`127.0.0.1`) and is never exposed to a network.
 

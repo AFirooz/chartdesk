@@ -65,7 +65,7 @@ def test_the_compose_file_needs_nothing_beside_it(monkeypatch):
     (app,) = compose["services"].values()
     assert app["image"] == "ghcr.io/afirooz/monkcharts"
     assert "build" not in app and "env_file" not in app
-    assert app["volumes"] == ["./data:/app/data", "keys:/app/keys"]
+    assert app["volumes"] == ["~/.config/monkcharts:/app/data", "keys:/app/keys"]
     assert compose["volumes"] == {"keys": None}
     assert app["environment"]["MONKCHARTS_WORKSPACE"] == "data/workspace.json"
 

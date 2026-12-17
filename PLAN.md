@@ -99,13 +99,14 @@ backend/
     models.py          # AssetClass, Timeframe, Instrument, Bar
     combine.py         # fine bars folded into coarser ones (the service, and Alpaca's stitch)
     provider.py        # DataProvider protocol, provider errors
-    registry.py        # asset class -> provider, from config
+    registry.py        # asset class -> provider, from config; the keys each provider needs
   providers/
     coinbase.py  alpaca.py  oanda.py  schwab.py  forexcom.py
     common.py          # what providers share: retries, pacing, pair search, day scale, live bar
   services/
     bars.py            # paging, cache, timeframe aggregation
     volume_profile.py  # FRVP math
+    keys.py            # provider keys entered in the app (F22)
   api/
     routes.py          # REST + WebSocket
     frontend.py        # the built frontend, served in the Docker image only
@@ -123,11 +124,12 @@ config.toml            # committed; no secrets
 .env                   # never committed
 Makefile  README.md  LICENSE  NOTICE  PLAN.md
 Dockerfile  compose.yaml  .dockerignore   # run in the background (F16)
+.github/workflows/publish.yml            # publishes the image for each version tag (F16)
 ```
 
 **Configuration**
 
-`config.toml` holds the provider mapping. Secrets live in `.env`.
+`config.toml` holds the provider mapping. Secrets are entered in the app (F22) or live in `.env`.
 
 ```toml
 [providers]
@@ -826,7 +828,19 @@ The owner (2026-12-10): a pane under the chart, for indicators that are not on t
   - `compose.yaml`: `127.0.0.1:80`, so the address is `http://monkcharts.localhost` with no port to remember (owner, 2026-12-15; it was 24278 for a few hours). Names under `.localhost` always lead to this machine, so the app is told which ones to answer to: `MONKCHARTS_HOSTS`, `monkcharts.localhost` and `tradingview.localhost` (owner, 2026-12-15); any other name gets a 400. `make dev` sets no list. A random port, or a retry when the port is taken, was asked about and left out: the address would change. Also: `restart: unless-stopped`, `.env` handed in at start and optional, `data/` mounted as a folder (saving writes a new file and renames it), `config.toml` read-only. `MONKCHARTS_WORKSPACE` is fixed to `data/workspace.json`, because a path outside the mounted folder would be lost with the container.
   - `.dockerignore` shuts everything out and lets in only what the image needs.
   - `backend/tests/test_docker.py` checks the served page, the `127.0.0.1` publish and the `.dockerignore` list.
-- **Not now:** publishing the image (for example on GitHub's registry) so others can run it without building.
+- **Published (owner, 2026-12-17):** "upload the docker image so people can just use docker to install", "as small as possible", and the saved work in `~/.config/monkcharts`.
+  - `.github/workflows/publish.yml` builds the image for amd64 and arm64 and pushes it to `ghcr.io/afirooz/monkcharts` when a version tag is pushed (`v0.2.0` gives `0.2.0`, `0.2` and `latest`). To release: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+  - Size: 358 MB to 100 MB on disk, 78 MB to 22 MB to download. Alpine instead of Debian; uv stays in a build stage, only the packages folder goes on; plain `uvicorn` instead of `uvicorn[standard]`, in development too, so what is tested is what ships (dropped: uvloop, httptools, watchfiles, python-dotenv; pyyaml moved to the dev group for the tests). The layers were kept rather than flattened into one: an update then downloads only the layers that changed.
+  - `compose.yaml` is all a user needs, so it may not build, or read or mount a file next to it (a test checks this). It names the published image; `make image` builds the same name from a clone. `config.toml` is now inside the image (mounting your own stays possible), and no `.env` is handed in: keys are entered in the app (F22).
+  - The folder mounted at `/app/data` is `~/.config/monkcharts`, not `./data`. `make dev` still saves in `data/` in the clone. A second mount, the named volume `keys`, holds the provider keys (F22).
+
+### F22. Provider keys in the app (owner, 2026-12-17)
+
+- **Asked:** "a page where people can put their APIs from the website"; `.env` only when developing from the repo. Where to save them, and which wins, was left to judgment.
+- **As built (2026-12-17):** ADR 0015 has the decision and what was left out.
+  - Toolbar → **Workspace → Provider keys…** (`frontend/src/ui/keys-dialog.ts`). The backend lists the providers `config.toml` names and the fields each needs (`SOURCES` in `backend/core/registry.py`), so the frontend names no provider.
+  - `backend/services/keys.py` keeps them in an env file, mode 600: in Docker in the named volume `monkcharts_keys`, from source in `.env` itself (both the owner's choices, 2026-12-17).
+  - `GET /api/keys` never returns a secret value. `PATCH /api/keys` saves, builds every provider again, and drops the bar cache and the open streams; the page then reloads. Keys are not checked when saved.
 
 ### Later, not planned yet
 

@@ -19,7 +19,7 @@ services:
       MONKCHARTS_KEYS: keys/keys.env
     volumes:
       # Your work stays in your own folder, where you can back it up.
-      - ./data:/app/data
+      - ~/.config/monkcharts:/app/data
       # The provider keys you enter in the app stay in Docker's own local storage
       - keys:/app/keys
 

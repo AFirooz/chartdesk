@@ -52,7 +52,8 @@ The panel on the right holds your symbols, across asset classes, in your order.
 The symbol list, drawings, indicators, notes, timeframes and theme are saved by the
 backend in one file, `data/workspace.json` (change it under `[workspace]` in
 `config.toml`, or with `MONKCHARTS_WORKSPACE`). Any browser that opens the app sees
-the same workspace, and it survives restarts. `data/` is never committed.
+the same workspace, and it survives restarts. `data/` is never committed. In Docker
+the folder is `~/.config/monkcharts` on your machine instead of `data/`.
 
 - **Backup:** toolbar → **Workspace → Export…** downloads the whole file; **Import…**
   replaces everything with one. Or copy `data/workspace.json` while the app is
@@ -71,6 +72,8 @@ the same workspace, and it survives restarts. `data/` is never committed.
   to every symbol and are kept apart, in `data/user.json` next to the workspace
   file (later also saved layouts). A workspace export or import leaves them out;
   back them up by copying that file.
+- **Provider keys** you enter in the app are kept apart from all of this and are
+  never part of an export. See [Provider setup](#provider-setup).
 
 ## Indicators
 
@@ -330,14 +333,21 @@ runs.
 ## Running in Docker
 
 One container runs the whole app in the background; the backend serves the built
-page. `make dev` stays the way to work on the code. Run every command from the
-repo root:
+page. The image is `ghcr.io/afirooz/monkcharts`, about 22 MB to download, for
+Intel/AMD and ARM processors (Apple silicon included). All it needs is
+`compose.yaml`, which can sit in any folder. These commands put it next to your work:
+
+```sh
+curl -fsSL --create-dirs -o ~/.config/monkcharts/compose.yaml https://raw.githubusercontent.com/AFirooz/monkcharts/main/compose.yaml
+docker compose -f ~/.config/monkcharts/compose.yaml up -d
+```
+
+The other commands, as run from that folder (`cd ~/.config/monkcharts`).
 
 | To | Run |
 | --- | --- |
-| Start it, or apply a changed `.env` | `docker compose up -d` |
-| Apply a changed `config.toml` | `docker compose restart` |
-| Update after the code changed (`git pull`) | `docker compose up -d --build` |
+| Start it, or apply a changed `compose.yaml` | `docker compose up -d` |
+| Update to the newest version | `docker compose pull && docker compose up -d` |
 | See what it says | `docker compose logs -f` |
 | Stop it until you start it again | `docker compose stop` |
 | Stop it and remove the container | `docker compose down` |
@@ -352,17 +362,24 @@ repo root:
   without it, anyone on your network could open the app.
 - It starts again after a reboot once Docker itself is running. With Docker
   Desktop, turn on **Settings → General → Start Docker Desktop when you sign in**.
-- Your work stays in `data/` on your machine, the same files `make dev` uses, so
-  removing the container or the image loses nothing. Under Docker the workspace is
-  always `data/workspace.json`, whatever `[workspace]` in `config.toml` says.
-- `.env` is read when the container starts and is never copied into the image.
-  `docker inspect` and Docker Desktop can show its values.
-- Both can run at once, but a page shows what was changed in another page only
-  after a reload, and the last save of an item wins, as with two tabs.
-- On Linux, create `data/` yourself before the first start (`mkdir -p data`), or
-  Docker makes it as root. The app runs as user 1000; if `id -u` prints another
-  number, change `USER` in `Dockerfile` to yours.
+- Your work stays in `~/.config/monkcharts` on your machine (`workspace.json`,
+  `user.json`), so removing the container or the image loses nothing. To keep it
+  somewhere else, change the path in front of `:/app/data` in `compose.yaml`.
+- Provider keys are entered in the app and kept in a volume of Docker's own,
+  `monkcharts_keys` (see [Provider setup](#provider-setup)). Updating keeps them;
+  `docker compose down -v` deletes them. No `.env` is read in Docker.
+- Which provider serves each asset class is built into the image (`config.toml` in
+  the repo). To change it, save your own `config.toml` next to `compose.yaml`, add
+  `- ./config.toml:/app/config.toml:ro` under `volumes`, and run
+  `docker compose up -d`.
+- On Linux the app runs as user 1000. If `id -u` prints another number, add
+  `user: "<that number>"` under `app:` in `compose.yaml`, and hand it the keys
+  volume once: `docker compose run --rm --user 0 app chown <that number> /app/keys`.
 - The date in an exported file's name is the UTC date.
+- With a clone of the repo, `make image` builds the image from your code under the
+  same name, so `docker compose up -d` runs your build; `docker compose pull` goes
+  back to the published one. `make dev` keeps its own work (`data/`) and keys
+  (`.env`) in the clone.
 
 ## How it is put together
 
@@ -387,7 +404,8 @@ fx     = "oanda"
 ```
 
 An asset class whose provider is not built or not set up is greyed out in the UI.
-Secrets go in `.env` (copy `.env.example`); `.env` is never committed.
+Provider keys are entered in the app and saved by the backend: in Docker's own
+storage, or in `.env` when running from source. Neither is ever committed.
 
 The app is reachable from this machine only (`127.0.0.1`, also in Docker). It holds
 provider keys and has no login of its own, so do not expose it to a network.
@@ -402,6 +420,23 @@ provider keys and has no login of its own, so do not expose it to a network.
 | Schwab | Stocks and ETFs | OAuth app key and secret | Not planned: Alpaca covers stocks and ETFs |
 | FOREX.com | FX | Username, password, AppKey | Not planned: OANDA covers FX |
 
+Keys are entered in the app: open **Workspace → Provider keys…**, fill in the
+provider's boxes and press **Save**. The page loads again and the asset class is
+there.
+
+- In Docker the keys are saved in a volume that Docker itself keeps
+  (`monkcharts_keys`), not among your files, so no backup or sync picks them up.
+  They are not encrypted: whoever may run `docker` on your machine can read them.
+  Paper and demo account keys keep the stakes low.
+- From source they are saved in `.env` in the clone, readable by you only: the
+  same file you can fill in by hand (copy `.env.example`). The dialog changes only
+  the lines of its own keys. After a change by hand, restart `make dev`.
+- A saved key is never shown again. Its box says that one is saved; typing
+  replaces it, and **Remove saved keys** deletes it. A wrong key is found out when
+  prices are next asked for: the chart says that the provider rejected it.
+- A key set in the environment itself (`export ALPACA_API_KEY_ID=…`) wins over
+  a saved one, and the dialog shows it locked.
+
 ### Coinbase
 
 No setup. `crypto = "coinbase"` is the default.
@@ -411,13 +446,8 @@ No setup. `crypto = "coinbase"` is the default.
 1. Sign up at <https://alpaca.markets> (the free plan is enough; no funding needed).
 2. In the dashboard, open the paper trading account, find **API Keys** and
    generate a key. The secret is shown once.
-3. Copy `.env.example` to `.env` in the repo root and fill in:
-   ```
-   ALPACA_API_KEY_ID=<your key ID>
-   ALPACA_API_SECRET_KEY=<your secret>
-   ```
-4. Keep `equity = "alpaca"` in `config.toml` and restart `make dev` (in Docker:
-   `docker compose up -d`).
+3. In the app, open **Workspace → Provider keys…** and paste both under Alpaca
+   (in `.env`: `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY`).
 
 Paper and live account keys both work.
 
@@ -427,16 +457,12 @@ Paper and live account keys both work.
    funding needed.
 2. Log in, open **Manage API Access** in your account settings and generate a
    personal access token. Copy it.
-3. In `.env` in the repo root:
-   ```
-   OANDA_API_TOKEN=<your token>
-   OANDA_ENV=practice
-   ```
-   Use `live` only with a live account's token. If the token can see several
-   accounts, the first is used for the pair list and live prices;
-   `OANDA_ACCOUNT_ID=<id>` picks another.
-4. Keep `fx = "oanda"` in `config.toml` and restart `make dev` (in Docker:
-   `docker compose up -d`).
+3. In the app, open **Workspace → Provider keys…** and paste it under OANDA
+   (in `.env`: `OANDA_API_TOKEN`).
+   - **Account type** is `practice` unless you choose `live`; use `live` only with
+     a live account's token (`OANDA_ENV`).
+   - If the token can see several accounts, the first is used for the pair list
+     and live prices; **Account ID** picks another (`OANDA_ACCOUNT_ID`).
 
 The app only reads prices: every request to OANDA is a GET, and nothing is sent
 to the account.
